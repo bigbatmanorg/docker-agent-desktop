@@ -4,14 +4,33 @@
 import type { SafetyPolicy } from '../sdk/index.ts';
 import { parseDefaultModel, providerRemoved, refProvider, type ProviderSettings } from './providers.ts';
 
-/** The reference DOCKER_AGENT_DEFAULT_MODEL is set to, or null (docker-agent chooses). */
-export function defaultModelRef(s: ProviderSettings): string | null {
-  return s.defaultModel;
+/** Settings as the model menus read them: with `cliConfig` on, the CLI configuration is used. */
+export type ModelSettings = ProviderSettings & { cliConfig?: boolean };
+
+/**
+ * The model "Default" stands for, or null (docker-agent chooses). Without the CLI configuration it
+ * is what DOCKER_AGENT_DEFAULT_MODEL is set to; with it, the CLI `default_model` (`cliDefault`),
+ * since the desktop's default is not passed then (1.2 M3).
+ */
+export function defaultModelRef(s: ModelSettings, cliDefault: string | null = null): string | null {
+  return s.cliConfig ? cliDefault : s.defaultModel;
 }
 
 /** "Default (<name>)" label: the default model's name. */
-export function defaultModelName(s: ProviderSettings): string {
-  return s.defaultModel ? modelLabel(s.defaultModel) : 'chosen by docker-agent';
+export function defaultModelName(s: ModelSettings, cliDefault: string | null = null): string {
+  const ref = defaultModelRef(s, cliDefault);
+  return ref ? modelLabel(ref) : 'chosen by docker-agent';
+}
+
+/**
+ * Why a provider set up here cannot be used while the CLI configuration is, or null (1.2 M3).
+ * docker-agent knows the catalog providers itself (their keys come from the CLI `.env` or the
+ * environment, which Docker Agent never reads); an endpoint defined only here is unknown to it
+ * unless the CLI `config.yaml` names a provider of that name.
+ */
+export function cliProviderBlock(p: ProviderSettings['providers'][number], s: ModelSettings, cli: { providers: string[] } | null): string | null {
+  if (!s.cliConfig || !cli || p.kind !== 'custom' || cli.providers.includes(p.id)) return null;
+  return `not in the Docker Agent CLI configuration (its config.yaml names ${cli.providers.length ? cli.providers.join(', ') : 'no providers'})`;
 }
 
 /**

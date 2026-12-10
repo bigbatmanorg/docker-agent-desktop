@@ -159,7 +159,13 @@ export class RunState {
   title: string | null = null;
   currentAgent: string | null = null;
   team: unknown[] | null = null;
-  agentInfo: Record<string, unknown> | null = null;
+  /**
+   * The model each agent reported, by agent name (1.2 M3): from `team_info` (every member) and
+   * `agent_info` (the agent that runs now, which wins).
+   */
+  agentModels = new Map<string, string>();
+  /** Every `model_fallback` of the turn, in order (1.2 M3). */
+  fallbacks: { agent: string | null; failed: string; fallback: string; reason: string; attempt: number; maxAttempts: number }[] = [];
   toolsetInfo: { availableTools: number; loading: boolean } | null = null;
   budgets: unknown = null;
   /**
@@ -671,9 +677,13 @@ export class RunState {
       case 'team_info':
         this.team = e.available_agents ?? null;
         this.currentAgent = e.current_agent || this.currentAgent;
+        for (const a of e.available_agents ?? []) {
+          // An agent_info already received for this agent is newer than the team list.
+          if (a?.name && a.model && !this.agentModels.has(a.name)) this.agentModels.set(a.name, a.provider && !a.model.includes('/') ? `${a.provider}/${a.model}` : a.model);
+        }
         break;
       case 'agent_info':
-        this.agentInfo = raw;
+        if (e.agent_name && e.model) this.agentModels.set(e.agent_name, e.model);
         this.currentAgent = e.agent_name;
         if (e.session_id) this.node(e.session_id).agent = e.agent_name;
         break;
@@ -727,6 +737,7 @@ export class RunState {
         this.recomputeWaiting();
         break;
       case 'model_fallback':
+        this.fallbacks.push({ agent: e.agent_name || ctx.agent || null, failed: e.failed_model, fallback: e.fallback_model, reason: e.reason, attempt: e.attempt, maxAttempts: e.max_attempts });
         this.push({ kind: 'notice', level: 'warning', eventType: e.type, text: `Model ${e.failed_model} failed (${e.reason}); falling back to ${e.fallback_model} (attempt ${e.attempt}/${e.max_attempts})`, raw }, ctx.sessionId, ctx.attribution, ctx.agent, at);
         break;
       case 'session_compaction':

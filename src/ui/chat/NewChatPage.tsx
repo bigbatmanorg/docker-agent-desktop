@@ -14,6 +14,7 @@ import { useAgents, useFolderDefault } from '../../stores/agents.ts';
 import { useConversations } from '../../stores/conversations.ts';
 import { useFolderAgents, useProject, useRuntime } from '../../stores/runtime.ts';
 import { useSettings } from '../../stores/settings.ts';
+import { useCliInfo } from '../../stores/cli-config.ts';
 import { workspaceActions } from '../../stores/workspace.ts';
 import { Button } from '../kit/button.tsx';
 import { Textarea } from '../kit/input.tsx';
@@ -36,6 +37,7 @@ export function NewChatPage() {
   const last = useSettings((s) => s.settings.newChat);
   const globalDefault = useSettings((s) => s.settings.defaultAgent);
   const settings = useSettings((s) => s.settings);
+  const cliDefault = useCliInfo()?.defaultModel ?? null;
   const requested = useAgents((s) => s.newChatFolder);
   const focused = useRuntime((s) => s.folder);
   const [folder, setFolder] = useState<string | null>(() => preselectFolder(folders, requested, last, focused));
@@ -182,7 +184,7 @@ export function NewChatPage() {
                   <AgentRow a={a} isDefault={a.name === defaultAgent} />
                   <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground" aria-label={`Model of ${a.name}`}>
                     <Cpu className="size-3" />
-                    <span className="truncate">{modelTriggerText(newChatModel(model, a.name, settings), settings)}</span>
+                    <span className="truncate">{modelTriggerText(newChatModel(model, a.name, settings), settings, cliDefault)}</span>
                   </div>
                 </button>
               ))}
@@ -195,7 +197,7 @@ export function NewChatPage() {
             <Heading>Model</Heading>
             <div>
               <Button size="sm" variant="outline" aria-label="Model for the new chat" aria-expanded={choosingModel} onClick={() => setChoosingModel(!choosingModel)}>
-                <Cpu /> {model === undefined ? "Each agent's own" : modelTriggerText(model, settings)} <ChevronDown />
+                <Cpu /> {model === undefined ? "Each agent's own" : modelTriggerText(model, settings, cliDefault)} <ChevronDown />
               </Button>
             </div>
             {choosingModel ? (

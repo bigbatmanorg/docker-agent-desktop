@@ -1,0 +1,91 @@
+[
+ {
+  "agent_name": "root",
+  "type": "team_info",
+  "available_agents": [
+   {
+    "name": "root",
+    "description": "Usage test lead",
+    "provider": "endpoint",
+    "model": "rate-limited"
+   },
+   {
+    "name": "helper",
+    "description": "Usage test helper",
+    "provider": "endpoint",
+    "model": "mock-model-2"
+   }
+  ],
+  "current_agent": "root"
+ },
+ {
+  "type": "agent_info",
+  "agent_name": "root",
+  "model": "endpoint/rate-limited",
+  "description": "Usage test lead"
+ },
+ {
+  "agent_name": "root",
+  "type": "model_fallback",
+  "failed_model": "endpoint/rate-limited",
+  "fallback_model": "endpoint/mock-model",
+  "reason": "error receiving from stream: HTTP 429: rate limited (mock)",
+  "attempt": 1,
+  "max_attempts": 3
+ },
+ {
+  "type": "agent_info",
+  "agent_name": "root",
+  "model": "endpoint/mock-model",
+  "description": "Usage test lead"
+ },
+ {
+  "type": "agent_info",
+  "agent_name": "helper",
+  "model": "endpoint/mock-model-2",
+  "description": "Usage test helper"
+ },
+ {
+  "agent_name": "helper",
+  "type": "team_info",
+  "available_agents": [
+   {
+    "name": "root",
+    "description": "Usage test lead",
+    "provider": "endpoint",
+    "model": "mock-model"
+   },
+   {
+    "name": "helper",
+    "description": "Usage test helper",
+    "provider": "endpoint",
+    "model": "mock-model-2"
+   }
+  ],
+  "current_agent": "helper"
+ },
+ {
+  "type": "agent_info",
+  "agent_name": "helper",
+  "model": "endpoint/mock-model-2",
+  "description": "Usage test helper"
+ },
+ {
+  "type": "agent_info",
+  "agent_name": "root",
+  "model": "endpoint/rate-limited",
+  "description": "Usage test lead"
+ },
+ {
+  "type": "agent_info",
+  "agent_name": "root",
+  "model": "endpoint/rate-limited",
+  "description": "Usage test lead"
+ },
+ {
+  "type": "agent_info",
+  "agent_name": "root",
+  "model": "endpoint/mock-model",
+  "description": "Usage test lead"
+ }
+]

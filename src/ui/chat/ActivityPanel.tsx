@@ -180,6 +180,7 @@ export function AgentsTab({ entry }: { entry: ConversationEntry }) {
           <div style={{ paddingLeft: depth * 14 }} className="flex items-center gap-1.5 py-0.5" aria-label={`agent ${nameOf(n.sessionId, n.agent)}`}>
             {depth ? <span className="text-muted-foreground">↳</span> : null}
             <span className="font-medium">{nameOf(n.sessionId, n.agent)}</span>
+            {st?.agentModels.get(nameOf(n.sessionId, n.agent)) ? <span className="break-all font-mono text-[11px] text-muted-foreground">{st.agentModels.get(nameOf(n.sessionId, n.agent))}</span> : null}
             {live && n.streaming ? <Badge variant="primary">working</Badge> : null}
             {live && st!.approvals.has(n.sessionId) ? <Badge variant="warning">waits for approval</Badge> : null}
             {live && [...st!.elicitations.values()].some((e) => e.sessionId === n.sessionId) ? <Badge variant="warning">waits for input</Badge> : null}
@@ -205,15 +206,30 @@ export function AgentsTab({ entry }: { entry: ConversationEntry }) {
         <h3 className="mb-1 font-semibold">Agents that answered in this chat</h3>
         {answered.length ? (
           answered.map((a) => (
-            <div key={a.agent} className="flex gap-2">
+            <div key={a.agent} className="flex flex-wrap items-baseline gap-2" aria-label={`answered ${a.agent}`}>
               <span className="font-medium">{a.agent}</span>
+              <span className="break-all font-mono text-[11px] text-muted-foreground">{st?.agentModels.get(a.agent) ?? 'model not reported'}</span>
               <span className="ml-auto tabular-nums text-muted-foreground">{a.n} responses</span>
             </div>
           ))
         ) : (
           <div className="text-muted-foreground">None yet.</div>
         )}
+        {answered.length ? <div className="mt-1 text-[11px] text-muted-foreground">The model is the last one each agent reported in this window (after a fallback, the fallback model).</div> : null}
       </section>
+      {st?.fallbacks.length ? (
+        <section aria-label="Model fallbacks">
+          <h3 className="mb-1 font-semibold">Model fallbacks</h3>
+          <ul className="flex flex-col gap-1">
+            {st.fallbacks.map((f, i) => (
+              <li key={i} className="flex flex-col rounded border px-2 py-1">
+                <span><span className="font-medium">{f.agent ?? 'unknown agent'}</span>: <span className="font-mono">{f.failed}</span> → <span className="font-mono">{f.fallback}</span> <span className="text-muted-foreground">(attempt {f.attempt} of {f.maxAttempts})</span></span>
+                <span className="break-words text-[11px] text-muted-foreground">{f.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {st?.team?.length ? (
         <div className="text-[11px] text-muted-foreground">Team: {(st.team as { name: string }[]).map((a) => a.name).join(', ')}</div>
       ) : null}

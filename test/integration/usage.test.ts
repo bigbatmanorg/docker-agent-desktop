@@ -47,5 +47,15 @@ describe.skipIf(!haveRuntime)('usage of a team chat', () => {
     const total = usageTotal(rows);
     expect(total.input).toBeGreaterThan(stored.input_tokens);
     expect(stored.input_tokens).toBe(t.state.sessions.get(s.id!)!.usage!.input_tokens);
+
+    // 1.2 M3: the model each agent reported, and the fallback of the lead.
+    if (process.env.DUMP_EVENTS) {
+      const keep = t.state.log.filter((e) => ['agent_info', 'team_info', 'model_fallback'].includes(e.type)).map((e) => (e.kind === 'malformed' ? null : e.raw));
+      console.log(JSON.stringify(keep, null, 1));
+    }
+    expect(Object.fromEntries(t.state.agentModels)).toMatchObject({ helper: 'endpoint/mock-model-2' });
+    expect(t.state.agentModels.get('root')).toMatch(/^endpoint\/(rate-limited|mock-model)$/);
+    expect(t.state.fallbacks.length).toBeGreaterThanOrEqual(1);
+    expect(t.state.fallbacks[0]).toMatchObject({ agent: 'root', failed: 'endpoint/rate-limited', fallback: 'endpoint/mock-model', attempt: expect.any(Number) });
   }, 120_000);
 });

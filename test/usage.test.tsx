@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // Roadmap 0.5 milestone 8: per-agent and per-model usage sums, and the tabs of the activity panel.
+import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 vi.mock('@neutralinojs/lib', () => {
@@ -105,6 +106,28 @@ describe('activity panel', () => {
     expect(screen.getAllByText('working').length).toBeGreaterThan(0);
     // The panel reads the stored chat only after a turn; here it shows the agents of the entry's session.
     expect(screen.getByText('Agents that answered in this chat')).toBeTruthy();
+  });
+  test('Agents (1.2 M3): the model each agent reported and the fallbacks, from real events', async () => {
+    const st = new RunState('root1');
+    // Recorded from the pinned engine (test/integration/usage.test.ts with DUMP_EVENTS).
+    const recorded = JSON.parse(readFileSync('test/fixtures/agent-models-events-v1.168.1.json', 'utf8')) as Record<string, unknown>[];
+    for (const e of recorded) st.apply(ev(e));
+    expect(Object.fromEntries(st.agentModels)).toEqual({ root: 'endpoint/mock-model', helper: 'endpoint/mock-model-2' });
+    expect(st.fallbacks).toEqual([{ agent: 'root', failed: 'endpoint/rate-limited', fallback: 'endpoint/mock-model', reason: 'error receiving from stream: HTTP 429: rate limited (mock)', attempt: 1, maxAttempts: 3 }]);
+    const api = { getSession: vi.fn(async () => ({ id: 'root1', messages: [msg('root', 'assistant', 'endpoint/mock-model', u(1, 1)), msg('other', 'assistant', 'x/y', u(1, 1))] })) };
+    useRuntime.setState({ projects: { '/f': { state: 'running', api: api as never, agents: [], projectDir: '/p', stopped: null } } });
+    render(<AgentsTab entry={entry({ pastStates: [st] })} />);
+    await waitFor(() => expect(screen.getByLabelText('answered root').textContent).toContain('endpoint/mock-model'));
+    expect(screen.getByLabelText('answered other').textContent).toContain('model not reported');
+    const fb = screen.getByRole('region', { name: 'Model fallbacks' }).textContent!;
+    expect(fb).toMatch(/root: endpoint\/rate-limited → endpoint\/mock-model \(attempt 1 of 3\)/);
+    expect(fb).toContain('HTTP 429');
+  });
+  test('team_info alone gives each member provider/model; a later agent_info wins', () => {
+    const st = new RunState('r');
+    st.apply(ev({ type: 'agent_info', agent_name: 'a', model: 'p/after' }));
+    st.apply(ev({ type: 'team_info', available_agents: [{ name: 'a', provider: 'p', model: 'before' }, { name: 'b', provider: 'p', model: 'm' }, { name: 'c', provider: '', model: '' }] }));
+    expect(Object.fromEntries(st.agentModels)).toEqual({ a: 'p/after', b: 'p/m' });
   });
   test('Queue: steered and queued messages', () => {
     render(<QueueTab entry={entry({ pending: [{ id: '1', kind: 'steer', text: 'look at b.go', parts: null }, { id: '2', kind: 'queue', text: 'then run tests', parts: null }] } as never)} />);

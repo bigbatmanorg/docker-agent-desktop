@@ -68,6 +68,35 @@ Probe (pinned v1.168.1): each bare `- type: X` of the 13 one-click types validat
 
 Not checked in the window: a validation failure or a cancelled restart (component tests only).
 
+### M3 model menu with the CLI configuration, per-agent models in Activity
+
+With the CLI configuration on, every model menu's "Default (…)" names the CLI `default_model`
+(read from its `config.yaml` each time a menu opens; `.env` is never read), and resetting a chat to
+Default sends that model, not the desktop's. A custom endpoint set up here that the CLI
+`config.yaml` does not name is listed disabled with the reason, and a typed model of it is not
+offered. Decision: catalog providers stay usable — docker-agent knows them itself and takes their
+keys from the CLI `.env` or the environment, which the app does not read. Activity → Agents shows
+the model each agent reported (kept per agent from `team_info` and `agent_info`, the newest wins;
+"model not reported" otherwise) and every `model_fallback` (agent, failed → fallback model,
+attempt, reason).
+
+Fact check (pinned v1.168.1, `test/integration/usage.test.ts` with `DUMP_EVENTS=1`, fixture
+`test/fixtures/agent-models-events-v1.168.1.json`): `agent_info.model` is `provider/model`;
+`team_info.available_agents[]` gives `provider` and `model` apart; after a fallback a new
+`agent_info` reports the fallback model; `model_fallback` carries `agent_name`.
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit` | Verified, 0 errors |
+| Unit tests (`npx vitest run`) | Verified: 949 passed, 118 skipped (integration), 0 failed |
+| New tests: `test/cli-models.test.tsx` (default with and without the CLI configuration, which providers are blocked, menu: Default label, disabled endpoint with reason, catalog provider usable, typed model refused, nothing read when off); `test/usage.test.tsx` (reducer on the recorded events, Agents tab models, "not reported", fallbacks; team_info joins provider and model, agent_info wins) | Verified |
+| Integration `test/integration/usage.test.ts` (real engine, mock model): per-agent models and the lead's fallback in the turn state | Verified: 1 of 1 |
+| GUI check (`.work/drive/flow-1.2.sh m3`, CLI configuration in the test HOME naming provider `clim`, global agent `fally` on a rate-limited model): screenshots read | Verified: the Settings switch restarts the runtime on the CLI configuration; the menu of `tooly` shows "Default (mock-model-2)" and the desktop's `mock` models greyed with "mock is not in the Docker Agent CLI configuration (its config.yaml names clim)…"; a chat with `fally` answers through the fallback; Activity → Agents shows `root clim/mock-model` and `clim/rate-limited → clim/mock-model (attempt 1 of 3)` with the 429 reason |
+
+Not checked: a catalog provider without its key in the CLI `.env` (fails at the first message, as
+before); Windows. Backlog: a chat header says "Default (…)" for an agent whose file sets its own
+model (existing wording; "Default" there means no override).
+
 ## 1.1 (2026-12-10, `docs/PLAN-1.1.md`)
 
 ### M1 left panel and pages, M2 New chat page
@@ -558,7 +587,7 @@ Found in the real KDE session unless noted; each has a test that failed before t
 - **Real KDE Wayland session**: second pass verified the workflows listed in the KDE section. Not checked there: the native file dialog (X11 only), installing with `install.sh` and starting from the KDE menu (the app was started from `dist/release` inside a `systemd-run --user --scope` unit, which is how KDE starts apps, but not through the menu entry), Plasma logout or reboot with a service running.
 - **Background service, not verified**: steering (as opposed to a queued follow-up) while a run is in the service; a crash of the service's docker-agent process alone (the whole service was killed in the final pass); a service crash on Windows; two desktop windows on one folder at once; journal and retention limits under real load (unit tests only); a service surviving a user logout (not tried; the scope belongs to the systemd user manager, which normally stops when the user's last session ends unless lingering is enabled; no systemd user unit is installed).
 - **Background service, known limits**: a window that finds a busy service with older settings keeps it until its runs end and only logs this; the user is not told in the window. Replayed messages show the time of the replay, not the original time. A tool call that is cancelled keeps its "running" badge until the chat is reloaded (same as in foreground mode). The sidebar shows the waiting icon only for runs this window follows; the Runs button counts all. Turning the setting off with open runs asks first, then stops them.
-- **Shared CLI configuration, known limits**: the model menu lists only providers set up in the desktop; with the CLI configuration on it should be left at "Default (chosen by docker-agent)", and choosing a desktop provider's model there fails when that provider is not in the CLI configuration. Overrides of the CLI folder other than its default path (environment variables, `--config-dir` used by the user's own CLI calls) are not followed. Model listing and the provider "Test" button use the desktop's providers, not the CLI's. Not checked on Windows.
+- **Shared CLI configuration, known limits**: the model menu lists only providers set up in the desktop (since 1.2 M3, "Default" names the CLI `default_model`, and an endpoint the CLI `config.yaml` does not name is shown disabled with the reason; catalog providers stay usable, their keys come from the CLI `.env` or the environment, which the app does not read, so a missing key still fails at the first message). Overrides of the CLI folder other than its default path (environment variables, `--config-dir` used by the user's own CLI calls) are not followed. Model listing and the provider "Test" button use the desktop's providers, not the CLI's. Not checked on Windows.
 - **Native alias selection** ("CLI alias" in the source picker, second pass): unit and component tests only. The user's CLI configuration has no aliases, and none was added to it, so it was not checked in the app.
 - Registry aliases and alias options (`--yolo`, `--model`) are not used; they produce a discovery note. Flavors are CLI-only.
 - Terminal and editor panes are not shipped.

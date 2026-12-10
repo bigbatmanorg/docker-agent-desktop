@@ -3,7 +3,8 @@
 // Windows cannot open Radix dropdown triggers (seen in the 0.3 cycle on WebView2).
 import { Check, ChevronDown, Cpu, RefreshCw, Shield, ShieldOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { defaultModelName, defaultModelRef, modelLabel, modelRefFromInput, POLICIES, sessionPolicy, TEAM_ROLES, type TeamRole } from '../../runtime/models.ts';
+import { cliProviderBlock, defaultModelName, defaultModelRef, modelLabel, modelRefFromInput, POLICIES, sessionPolicy, TEAM_ROLES, type ModelSettings, type TeamRole } from '../../runtime/models.ts';
+import { useCliInfo } from '../../stores/cli-config.ts';
 import type { ModelChoice, SafetyPolicy } from '../../sdk/index.ts';
 import { useChatGPTModels } from '../../runtime/chatgpt-models.ts';
 import { endpointKey, endpointRequests, useEndpointModels } from '../../runtime/endpoint-models.ts';
@@ -38,7 +39,7 @@ function usePopover(): [boolean, (v: boolean) => void, React.RefObject<HTMLDivEl
 export const triggerClass = 'flex h-6 max-w-full items-center gap-1 whitespace-nowrap rounded-md border px-1.5 text-[11px] hover:bg-accent';
 export const itemClass = 'flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left text-[12px] hover:bg-accent focus-visible:bg-accent';
 
-interface ModelGroup { id: string; label: string; refs: string[]; loading: boolean; error: string | null }
+interface ModelGroup { id: string; label: string; refs: string[]; loading: boolean; error: string | null; blocked?: string | null }
 
 /**
  * The list of models to choose from (roadmap 0.5 milestones 1 and 2): "Default (<name>)", then one
@@ -67,6 +68,8 @@ export function ModelList({ chosen, onPick, chatModels, chatNote, noDefault }: {
   const lists = useEndpointModels((s) => s.lists);
   const load = useEndpointModels((s) => s.load);
   const [query, setQuery] = useState('');
+  // Read again each time the list opens (it mounts on open).
+  const cli = useCliInfo();
   useEffect(() => {
     for (const e of endpoints) void load(e.req);
     // Runs again only when the set of endpoints changes.
@@ -74,7 +77,7 @@ export function ModelList({ chosen, onPick, chatModels, chatNote, noDefault }: {
   useEffect(() => {
     if (hasChatGPT && app) void chatgpt.load(app);
   }, [hasChatGPT, app]);
-  const defName = defaultModelName(settings);
+  const defName = defaultModelName(settings, cli?.defaultModel ?? null);
   const q = query.trim().toLowerCase();
   const match = (ref: string) => !q || ref.toLowerCase().includes(q);
   const chatRefs = (chatModels ?? []).map((m) => m.ref);
@@ -95,7 +98,7 @@ export function ModelList({ chosen, onPick, chatModels, chatNote, noDefault }: {
       : [...new Set([...(starter ? [`${p.id}/${starter}`] : []), ...ownRefs])];
     const fromChat = chatRefs.filter((r) => refProvider(r) === p.id && !listed.includes(r));
     groups.push({
-      id: p.id, label: providerLabel(p), refs: [...listed, ...fromChat],
+      id: p.id, label: providerLabel(p), refs: [...listed, ...fromChat], blocked: cliProviderBlock(p, settings, cli),
       loading: own?.loading ?? (signIn && chatgpt.loading),
       error: own?.error ?? (signIn ? chatgpt.error ?? (chatgpt.expired && !chatgpt.ids ? 'the sign-in has expired; it is renewed with the next message, then refresh this list' : null) : null),
     });
@@ -106,7 +109,8 @@ export function ModelList({ chosen, onPick, chatModels, chatNote, noDefault }: {
   if (others.length) groups.push({ id: '', label: 'Other', refs: others, loading: false, error: null });
   const shown = groups.map((g) => ({ ...g, refs: g.refs.filter(match) }));
   const typed = modelRefFromInput(query, settings);
-  const offerTyped = typed && !shown.some((g) => g.refs.includes(typed));
+  // A typed model of a provider the CLI configuration lacks would fail the same way.
+  const offerTyped = typed && !shown.some((g) => g.refs.includes(typed)) && !groups.some((g) => g.blocked && g.id === refProvider(typed));
   // The note about docker-agent's list matters only for catalog providers: an endpoint lists its own.
   const note = settings.providers.some((p) => p.kind !== 'custom') ? chatNote : null;
   const several = groups.length > 1;
@@ -114,7 +118,7 @@ export function ModelList({ chosen, onPick, chatModels, chatNote, noDefault }: {
     <>
       <div className="flex items-center gap-1">
         <Input aria-label="Search or type a model" placeholder="Search or type a model…" className="h-7" value={query} autoFocus onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && typed) onPick(typed); }} />
+          onKeyDown={(e) => { if (e.key === 'Enter' && typed && (offerTyped || shown.some((g) => !g.blocked && g.refs.includes(typed)))) onPick(typed); }} />
         {endpoints.length || hasChatGPT ? (
           <button className="flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-accent" aria-label="Refresh models" title="List the models again" onClick={() => {
             for (const e of endpoints) void load(e.req, true);
@@ -137,7 +141,7 @@ export function ModelList({ chosen, onPick, chatModels, chatNote, noDefault }: {
             {g.refs.map((ref) => {
               const removed = providerRemoved(ref, settings);
               return (
-                <button key={ref} className={itemClass} aria-current={chosen === ref ? 'true' : undefined} onClick={() => onPick(ref)}>
+                <button key={ref} className={cn(itemClass, g.blocked && 'cursor-not-allowed opacity-50 hover:bg-transparent')} disabled={!!g.blocked} title={g.blocked ? `${g.label}: ${g.blocked}` : undefined} aria-current={chosen === ref ? 'true' : undefined} onClick={() => onPick(ref)}>
                   <Check className={cn('mt-0.5 size-3.5 shrink-0', chosen === ref ? '' : 'invisible')} />
                   <span className="min-w-0 break-all">{ref}</span>
                   {agentDefault.has(ref) ? <span className="text-[11px] text-muted-foreground">(agent default)</span> : null}
@@ -145,6 +149,7 @@ export function ModelList({ chosen, onPick, chatModels, chatNote, noDefault }: {
                 </button>
               );
             })}
+            {g.blocked && g.refs.length ? <div className="px-2 py-1 text-[11px] text-muted-foreground">{g.label} is {g.blocked}. Add it there, or turn the CLI configuration off in Settings.</div> : null}
             {g.loading && !g.refs.length ? <div className="px-2 py-1 text-[11px] text-muted-foreground">Listing the models of {g.label}…</div> : null}
             {g.error ? <div className="px-2 py-1 text-[11px] text-destructive">Couldn't list models{several ? ` of ${g.label}` : ''}: {g.error}</div> : null}
           </div>
@@ -163,11 +168,12 @@ export function ModelList({ chosen, onPick, chatModels, chatNote, noDefault }: {
 }
 
 /** The trigger text of a model choice: the name, with the provider when it is not the default's. */
-export function modelTriggerText(chosen: string | null, settings: ProviderSettings): string {
-  if (!chosen) return `Default (${defaultModelName(settings)})`;
+export function modelTriggerText(chosen: string | null, settings: ModelSettings, cliDefault: string | null = null): string {
+  if (!chosen) return `Default (${defaultModelName(settings, cliDefault)})`;
   if (providerRemoved(chosen, settings)) return `${modelLabel(chosen)} (provider removed)`;
   const id = refProvider(chosen);
-  if (settings.defaultModel && id === refProvider(settings.defaultModel)) return modelLabel(chosen);
+  const def = defaultModelRef(settings, cliDefault);
+  if (def && id === refProvider(def)) return modelLabel(chosen);
   const p = settings.providers.find((x) => x.id === id);
   return `${p ? providerLabel(p) : id} · ${modelLabel(chosen)}`;
 }
@@ -201,6 +207,7 @@ const ROLE_TEXT: Record<TeamRole, string> = {
 /** The model picker of one member of the built-in team. */
 function RoleModelMenu({ role, onChanged }: { role: TeamRole; onChanged(): void }) {
   const settings = useSettings((s) => s.settings);
+  const cliDefault = useCliInfo()?.defaultModel ?? null;
   const [open, setOpen, ref] = usePopover();
   const [error, setError] = useState<string | null>(null);
   const own = settings.roleModels.team?.[role] ?? null;
@@ -217,7 +224,7 @@ function RoleModelMenu({ role, onChanged }: { role: TeamRole; onChanged(): void 
         <span className="w-24 font-mono text-[12px]">{role}</span>
         <button className={cn(triggerClass, 'h-7 w-fit')} aria-expanded={open} aria-label={`Model for ${role}`} onClick={() => setOpen(!open)}>
           <Cpu className="size-3.5 text-muted-foreground" />
-          <span className="max-w-72 truncate">{own && !removed ? modelTriggerText(own, settings) : `Default (${defaultModelName(settings)})`}</span>
+          <span className="max-w-72 truncate">{own && !removed ? modelTriggerText(own, settings, cliDefault) : `Default (${defaultModelName(settings, cliDefault)})`}</span>
           <ChevronDown className="size-3 text-muted-foreground" />
         </button>
         <span className="text-[11px] text-muted-foreground">{ROLE_TEXT[role]}</span>
@@ -262,6 +269,7 @@ export function TeamRoleModels({ onReload }: { onReload: (() => void) | null }) 
 /** The Agents screen's "Model" of one agent (0.5 milestone 3). */
 export function AgentModelMenu({ agent, team, members = false }: { agent: string; team: boolean; /** The built-in team: its members have their own pickers. */ members?: boolean }) {
   const settings = useSettings((s) => s.settings);
+  const cliDefault = useCliInfo()?.defaultModel ?? null;
   const [open, setOpen, ref] = usePopover();
   const [error, setError] = useState<string | null>(null);
   const own = settings.agentModels[agent] ?? null;
@@ -275,7 +283,7 @@ export function AgentModelMenu({ agent, team, members = false }: { agent: string
     <div className="flex flex-col gap-1" ref={ref}>
       <button className={cn(triggerClass, 'h-7 w-fit')} aria-expanded={open} aria-label={`Model for ${agent}`} onClick={() => setOpen(!open)}>
         <Cpu className="size-3.5 text-muted-foreground" />
-        <span className="max-w-72 truncate">{own && !removed ? modelTriggerText(own, settings) : `Default (${defaultModelName(settings)})`}</span>
+        <span className="max-w-72 truncate">{own && !removed ? modelTriggerText(own, settings, cliDefault) : `Default (${defaultModelName(settings, cliDefault)})`}</span>
         <ChevronDown className="size-3 text-muted-foreground" />
       </button>
       {open ? (
@@ -299,6 +307,7 @@ export function ModelMenu({ entry }: { entry: ConversationEntry }) {
   const setModel = useConversations((s) => s.setModel);
   const api = useFolderApi(entry.folder);
   const settings = useSettings((s) => s.settings);
+  const cliDefault = useCliInfo()?.defaultModel ?? null;
   const [open, setOpen, ref] = usePopover();
   const [models, setModels] = useState<ModelChoice[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -319,7 +328,7 @@ export function ModelMenu({ entry }: { entry: ConversationEntry }) {
   const pick = (ref: string | null) => {
     setOpen(false);
     // Back to Default after an override: send the default once (docker-agent keeps an override).
-    const reset = ref === null && chosen ? models?.find((m) => m.is_default)?.ref ?? defaultModelRef(settings) : null;
+    const reset = ref === null && chosen ? models?.find((m) => m.is_default)?.ref ?? defaultModelRef(settings, cliDefault) : null;
     void setModel(id, ref, reset);
   };
 
@@ -327,7 +336,7 @@ export function ModelMenu({ entry }: { entry: ConversationEntry }) {
     <div className="relative min-w-0" ref={ref}>
       <button className={triggerClass} aria-expanded={open} aria-label="Model" title="Model for this chat" onClick={() => setOpen(!open)}>
         <Cpu className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="max-w-44 truncate">{modelTriggerText(chosen, settings)}</span>
+        <span className="max-w-44 truncate">{modelTriggerText(chosen, settings, cliDefault)}</span>
         <ChevronDown className="size-3 text-muted-foreground" />
       </button>
       {open ? (
