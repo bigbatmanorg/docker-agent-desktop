@@ -1,5 +1,5 @@
 // Roadmap 0.8 milestone 16: the window's side of the builder (src/runtime/builder.ts).
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -14,6 +14,8 @@ const fs: BuilderFs = {
   remove: async (p) => rmSync(p, { recursive: true, force: true }),
   isDirectory: async (p) => existsSync(p) && statSync(p).isDirectory(),
   list: async (p) => readdirSync(p, { withFileTypes: true }).map((e) => ({ name: e.name, path: join(p, e.name), isFile: e.isFile(), isDirectory: e.isDirectory() })),
+  copyTree: async (a, b) => cpSync(a, b, { recursive: true, errorOnExist: true, force: false }),
+  move: async (a, b) => renameSync(a, b),
 };
 
 const dirs: string[] = [];
@@ -214,5 +216,78 @@ describe('staged rules (milestone 24)', () => {
     expect(await setRuleLayer(pending, 'rule-99999999', 'desktop', fs)).toBe(false);
     const s = await readPending(pending, rulePlaces(root), fs);
     expect(s.items.map((i) => [i.change.layer, i.target])).toEqual([['desktop', join(root, 'home', 'AGENTS.md')]]);
+  });
+});
+
+// 1.1 M5: a whole skill folder, staged by stage_skill_folder as a tree in files/skilldir-<name>/.
+describe('staged skill folders', () => {
+  function stagedFolder(root: string, layer = 'folder') {
+    const pending = join(root, 'pending');
+    const tree = join(pending, 'files', 'skilldir-pdf-tools');
+    mkdirSync(join(tree, 'references', 'deep'), { recursive: true });
+    mkdirSync(join(tree, 'scripts'), { recursive: true });
+    writeFileSync(join(tree, 'SKILL.md'), '---\ndescription: PDFs\n---\nbody\n');
+    writeFileSync(join(tree, 'references', 'deep', 'forms.md'), 'forms\n');
+    writeFileSync(join(tree, 'scripts', 'extract.py'), "print('x')\n");
+    writeFileSync(join(pending, 'manifest.json'), JSON.stringify({ changes: [{ kind: 'skill-folder', name: 'pdf-tools', layer, file: 'skilldir-pdf-tools', summary: 'adds PDF tools' }], secrets: [] }));
+    return pending;
+  }
+
+  test('targetOf: the skill\'s folder at either location; bad names and locations refused', () => {
+    const p = places('/r');
+    expect(targetOf({ kind: 'skill-folder', name: 'pdf-tools', layer: 'folder' }, p)).toBe(join('/r', 'proj', '.agents', 'skills', 'pdf-tools'));
+    expect(targetOf({ kind: 'skill-folder', name: 'pdf-tools', layer: 'user' }, p)).toBe(join('/r', 'user', '.agents', 'skills', 'pdf-tools'));
+    for (const c of [{ name: '../x', layer: 'folder' }, { name: 'Pdf', layer: 'folder' }, { name: 'x', layer: 'home' }]) {
+      expect(typeof targetOf({ kind: 'skill-folder', ...c }, p)).toBe('object');
+    }
+    expect(parseManifest(JSON.stringify({ changes: [{ kind: 'skill-folder', name: 'a', file: 'skilldir-a' }] })).changes).toHaveLength(1);
+  });
+
+  test('read lists its files and SKILL.md; Apply writes the tree in one rename and the undo removes it', async () => {
+    const root = tmp();
+    const pending = stagedFolder(root);
+    const st = await readPending(pending, places(root), fs);
+    expect(st.problems).toEqual([]);
+    const target = join(root, 'proj', '.agents', 'skills', 'pdf-tools');
+    expect(st.items).toHaveLength(1);
+    expect(st.items[0]).toMatchObject({ target, before: null, after: '---\ndescription: PDFs\n---\nbody\n' });
+    expect(st.items[0]!.tree!.files).toEqual(['SKILL.md', 'references/deep/forms.md', 'scripts/extract.py']);
+    const moves: [string, string][] = [];
+    const undo = await applyItems(st.items, { ...fs, move: async (a, b) => { moves.push([a, b]); await fs.move(a, b); } });
+    expect(readFileSync(join(target, 'references', 'deep', 'forms.md'), 'utf8')).toBe('forms\n');
+    expect(readFileSync(join(target, 'scripts', 'extract.py'), 'utf8')).toBe("print('x')\n");
+    expect(moves).toHaveLength(1);
+    expect(moves[0]![0]).toMatch(/pdf-tools\.new-[a-z0-9]+$/);
+    expect(moves[0]![1]).toBe(target);
+    expect(readdirSync(join(root, 'proj', '.agents', 'skills'))).toEqual(['pdf-tools']);
+    await undo();
+    expect(existsSync(target)).toBe(false);
+  });
+
+  test('a skill that appeared at the target is a problem, not overwritten; a missing staged tree too', async () => {
+    const root = tmp();
+    const pending = stagedFolder(root, 'user');
+    const target = join(root, 'user', '.agents', 'skills', 'pdf-tools');
+    mkdirSync(target, { recursive: true });
+    writeFileSync(join(target, 'SKILL.md'), 'mine');
+    const st = await readPending(pending, places(root), fs);
+    expect(st.items).toEqual([]);
+    expect(st.problems).toEqual([`skill pdf-tools: ${target} already exists; this folder is not applied`]);
+    expect(readFileSync(join(target, 'SKILL.md'), 'utf8')).toBe('mine');
+    rmSync(join(pending, 'files'), { recursive: true });
+    expect((await readPending(pending, places(root), fs)).problems).toEqual(['skill pdf-tools: the staged folder is missing']);
+  });
+
+  test('a failed copy leaves no half-written skill and undoes the earlier writes', async () => {
+    const root = tmp();
+    const pending = stagedFolder(root);
+    const st = await readPending(pending, places(root), fs);
+    const agent = join(root, 'home', 'agents', 'x.yaml');
+    const items = [{ change: { kind: 'agent' as const, name: 'x', layer: 'global' }, target: agent, before: null, after: 'agents: {}\n' }, ...st.items];
+    const failing: BuilderFs = { ...fs, copyTree: async (a, b) => { await fs.copyTree(a, b); throw new Error('disk full'); } };
+    await expect(applyItems(items, failing)).rejects.toThrow('disk full');
+    expect(existsSync(join(root, 'proj', '.agents', 'skills'))).toBe(true);
+    expect(readdirSync(join(root, 'proj', '.agents', 'skills'))).toEqual([]);
+    expect(existsSync(agent)).toBe(false);
   });
 });

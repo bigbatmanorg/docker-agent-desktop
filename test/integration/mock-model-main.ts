@@ -4,13 +4,16 @@
 // last user message (text shortened, data URLs cut), the start of the system prompt, the last tool
 // result, and whether it was a title request. MOCK_MODEL_GREP=<text> adds `hits`: how often that
 // text occurs in the whole request (instruction checks on the lab machine).
-import { appendFileSync } from 'node:fs';
-import { startMockModelServer } from './mock-model-server.ts';
+// MOCK_MODEL_SCENARIOS=<file> adds the scenarios of that JSON file (name -> { steps }), for a GUI
+// check that needs a tool call the built-in scenarios do not make.
+import { appendFileSync, readFileSync } from 'node:fs';
+import { startMockModelServer, type MockScenario } from './mock-model-server.ts';
 
 const port = Number(process.env.MOCK_MODEL_PORT || process.argv[2] || 18765);
 const logFile = process.env.MOCK_MODEL_LOG;
 const grep = process.env.MOCK_MODEL_GREP;
-const server = await startMockModelServer({ port, ...(process.env.MOCK_MODEL_KEY ? { requireKey: process.env.MOCK_MODEL_KEY } : {}) });
+const scenarios = process.env.MOCK_MODEL_SCENARIOS ? JSON.parse(readFileSync(process.env.MOCK_MODEL_SCENARIOS, 'utf8')) as Record<string, MockScenario> : undefined;
+const server = await startMockModelServer({ port, ...(scenarios ? { scenarios } : {}), ...(process.env.MOCK_MODEL_KEY ? { requireKey: process.env.MOCK_MODEL_KEY } : {}) });
 console.log(server.url);
 if (logFile) {
   let seen = 0;

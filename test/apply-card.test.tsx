@@ -111,3 +111,22 @@ describe('ApplyCard', () => {
     expect(files.get(AGENT)).toContain('old');
   });
 });
+
+describe('a staged skill folder (1.1 M5)', () => {
+  test('the card names it, where it goes, and lists its files with SKILL.md', () => {
+    useBuilder.setState({ pending: { '/f': { problems: [], secrets: [], items: [{
+      change: { kind: 'skill-folder', name: 'pdf-tools', layer: 'user', file: 'skilldir-pdf-tools', summary: 'adds PDF tools' },
+      target: '/u/.agents/skills/pdf-tools', before: null, after: '---\ndescription: PDFs\n---\n',
+      tree: { dir: `${P}/files/skilldir-pdf-tools`, files: ['SKILL.md', 'references/guide.md', 'scripts/extract.py'] },
+    }] } } });
+    render(<ApplyCard folder="/f" />);
+    expect(screen.getByText('Skill folder pdf-tools')).toBeTruthy();
+    expect(screen.getByText('· all folders')).toBeTruthy();
+    expect(screen.getByText('new')).toBeTruthy();
+    fireEvent.click(screen.getByText('Skill folder pdf-tools'));
+    const list = screen.getByLabelText('Files of pdf-tools');
+    expect([...list.querySelectorAll('li')].map((l) => l.textContent)).toEqual(['SKILL.md', 'references/guide.md', 'scripts/extract.py']);
+    expect(screen.getByText(/3 files into \/u\/\.agents\/skills\/pdf-tools; nothing in them is run/)).toBeTruthy();
+    expect(screen.getByLabelText('Changes of pdf-tools').textContent).toContain('description: PDFs');
+  });
+});

@@ -7,7 +7,7 @@
 // <folder>/.docker-agent-desktop/AGENTS.md and the next turn carries; Discard writes nothing; a rule already loaded
 // is not staged.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TurnController } from '../../src/client/turn.ts';
@@ -24,6 +24,8 @@ const nodeFs: BuilderFs = {
   remove: async (p) => rmSync(p, { recursive: true, force: true }),
   isDirectory: async (p) => existsSync(p) && statSync(p).isDirectory(),
   list: async (p) => readdirSync(p, { withFileTypes: true }).map((e) => ({ name: e.name, path: join(p, e.name), isFile: e.isFile(), isDirectory: e.isDirectory() })),
+  copyTree: async (a, b) => cpSync(a, b, { recursive: true, errorOnExist: true, force: false }),
+  move: async (a, b) => renameSync(a, b),
 };
 const instrFs: InstructionFs = {
   size: async (p) => (existsSync(p) && statSync(p).isFile() ? statSync(p).size : null),

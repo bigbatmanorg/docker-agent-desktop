@@ -491,6 +491,10 @@ Checked in the source (`cmd/root/debug.go`, `pkg/skills/local.go`, `frontmatter.
 - A skill created while the runtime runs is found by the next chat without a restart; the model
   reads it with `read_skill` (`{"name"}`; returns the body), `read_skill_file` or, for
   `context: fork`, `run_skill`. These are ordinary tool calls (category `skills`), read-only.
+- v1.168.1, checked 2026-12-10 (`test/integration/skill-folder.test.ts`): for a local skill folder
+  with reference files the agent is offered only `read_skill`; `read_skill_file` is not offered and
+  a call to it fails with "not available". The model reads the references with the file tools at
+  `<folder>/.agents/skills/<name>/…`. **[run]**
 
 ## Activity view (0.5 milestone 13)
 

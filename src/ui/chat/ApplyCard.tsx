@@ -11,12 +11,12 @@ import { Badge } from '../kit/badge.tsx';
 import { Button } from '../kit/button.tsx';
 import { Input } from '../kit/input.tsx';
 
-const KIND: Record<PendingItem['change']['kind'], string> = { agent: 'Agent', skill: 'Skill', tool: 'Tool', group: 'Tool group', instruction: 'Rule' };
+const KIND: Record<PendingItem['change']['kind'], string> = { agent: 'Agent', skill: 'Skill', 'skill-folder': 'Skill folder', tool: 'Tool', group: 'Tool group', instruction: 'Rule' };
 
 function where(it: PendingItem): string {
   const c = it.change;
   if (c.kind === 'agent') return c.layer === 'project' ? 'this folder' : 'all folders';
-  if (c.kind === 'skill') return c.layer === 'user' ? 'all folders' : 'this folder';
+  if (c.kind === 'skill' || c.kind === 'skill-folder') return c.layer === 'user' ? 'all folders' : 'this folder';
   if (c.kind === 'tool') return `group ${c.group}`;
   if (c.kind === 'instruction') return it.target;
   return 'tools';
@@ -37,6 +37,19 @@ function Diff({ it }: { it: PendingItem }) {
         </div>
       ))}
     </pre>
+  );
+}
+
+/** The files a skill folder adds (1.1 M5); its SKILL.md follows as a diff. */
+function TreeFiles({ it }: { it: PendingItem }) {
+  const files = it.tree!.files;
+  return (
+    <div className="ml-5 flex flex-col gap-0.5 text-xs">
+      <span className="text-muted-foreground">{files.length} {files.length === 1 ? 'file' : 'files'} into {it.target}; nothing in them is run.</span>
+      <ul aria-label={`Files of ${it.change.name}`} className="max-h-40 overflow-auto rounded border bg-muted/40 p-1.5 font-mono text-[11px] leading-4">
+        {files.map((f) => <li key={f}>{f}</li>)}
+      </ul>
+    </div>
   );
 }
 
@@ -62,6 +75,7 @@ function Item({ it, folder }: { it: PendingItem; folder: string }) {
           </select>
         </label>
       ) : null}
+      {open && it.tree ? <TreeFiles it={it} /> : null}
       {open ? <Diff it={it} /> : null}
     </li>
   );

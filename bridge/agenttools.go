@@ -126,13 +126,16 @@ func (b *builder) tools() []mcpTool {
 		}, "name", "layer", "yaml", "summary"), Call: b.stageAgent},
 		{Name: "delete_agent", Description: "Stage the removal of a global or project agent file.", Schema: schema(map[string][2]string{"name": {"string", "agent name"}, "summary": {"string", "one line: why"}}, "name"), Call: b.deleteAgent},
 		{Name: "list_staged", ReadOnly: true, Description: "List the changes staged so far and the keys the user will be asked for.", Schema: schema(nil), Call: b.listStaged},
-		{Name: "unstage", Description: "Drop one staged change.", Schema: schema(map[string][2]string{"kind": {"string", "agent, skill or instruction"}, "name": {"string", "its name"}}, "kind", "name"), Call: b.unstage},
+		{Name: "unstage", Description: "Drop one staged change.", Schema: schema(map[string][2]string{"kind": {"string", "agent, skill (also a skill folder) or instruction"}, "name": {"string", "its name"}}, "kind", "name"), Call: b.unstage},
 		{Name: "list_toolsets", ReadOnly: false, Description: "Start an agent's toolsets (MCP servers included) and list their tools. With staged true, uses the staged file, to see that a new MCP server starts before Apply.", Schema: schema(map[string][2]string{"name": {"string", "agent name"}, "staged": {"boolean", "use the staged version"}}, "name"), Call: b.listToolsets},
 		{Name: "list_skills", ReadOnly: true, Description: "List the skills an agent can use, with the path of each SKILL.md.", Schema: schema(map[string][2]string{"agent": {"string", "agent name"}}, "agent"), Call: b.listSkills},
 		{Name: "read_skill", ReadOnly: true, Description: "Read a SKILL.md that list_skills reported.", Schema: schema(map[string][2]string{"path": {"string", "the path list_skills gave"}}, "path"), Call: b.readSkill},
 		{Name: "stage_skill", Description: "Stage a skill: a SKILL.md starting with --- frontmatter (name, description). location folder: <this folder>/.agents/skills; user: ~/.agents/skills (every folder). An agent uses local skills with `skills: true`.", Schema: schema(map[string][2]string{
 			"name": {"string", "lower-case name with dashes"}, "location": {"string", "folder or user"}, "text": {"string", "the complete SKILL.md"}, "summary": {"string", "one line: what changes"},
 		}, "name", "location", "text", "summary"), Call: b.stageSkill},
+		{Name: "stage_skill_folder", Description: "Stage a whole skill folder the user named: a local folder with a SKILL.md (--- frontmatter with a description) and any reference, script or asset files next to it. The files are copied as they are; nothing in them is run. Refused: links, more than 500 files or 20 MB, names Windows cannot hold, and a skill name that already exists at the location. location folder: <this folder>/.agents/skills; user: ~/.agents/skills (every folder).", Schema: schema(map[string][2]string{
+			"path": {"string", "absolute path of the skill folder"}, "name": {"string", "lower-case name with dashes"}, "location": {"string", "folder or user"}, "summary": {"string", "one line: what it adds"},
+		}, "path", "name", "location", "summary"), Call: b.stageSkillFolder},
 		{Name: "list_chats", ReadOnly: true, Description: "List the chats of this folder (newest first) with their title and id.", Schema: schema(nil), Call: b.listChats},
 		{Name: "read_chat", ReadOnly: true, Description: "Read a chat of this folder as text: user and assistant messages and the tools that were called.", Schema: schema(map[string][2]string{"id": {"string", "chat id from list_chats"}}, "id"), Call: b.readChat},
 		{Name: "need_secret", Description: "Record that a staged change needs a key or token. The user types it when applying; you never see it. Refer to it in YAML as ${env.NAME} or in a tool's env list.", Schema: schema(map[string][2]string{"name": {"string", "variable name, upper case"}, "purpose": {"string", "what it is for, shown to the user"}}, "name", "purpose"), Call: b.needSecret},
@@ -562,22 +565,22 @@ func (b *builder) writeManifest(m pendingManifest) error {
 	return os.Rename(tmp, b.manifestPath())
 }
 
-func sameChange(a, c pendingChange) bool {
-	if a.Kind != c.Kind || a.Name != c.Name {
-		return false
+// itemKind is the item a change writes: a skill's SKILL.md and a whole skill folder are one item.
+func itemKind(k string) string {
+	if k == "skill-folder" {
+		return "skill"
 	}
-	return true
+	return k
+}
+
+func sameChange(a, c pendingChange) bool {
+	return itemKind(a.Kind) == itemKind(c.Kind) && a.Name == c.Name
 }
 
 // stage records a change (replacing an earlier one of the same item) with its text in files/.
 func (b *builder) stage(c pendingChange, text []byte) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	m, err := b.readManifest()
-	if err != nil {
-		return err
-	}
-	c.StagedAt = time.Now().UTC().Format(time.RFC3339)
 	if text != nil {
 		if err := os.MkdirAll(b.filesDir(), 0o755); err != nil {
 			return err
@@ -587,10 +590,23 @@ func (b *builder) stage(c pendingChange, text []byte) error {
 			return err
 		}
 	}
+	return b.recordLocked(c)
+}
+
+// recordLocked writes c into the manifest in place of an earlier change of the same item, and
+// removes that change's staged file or folder when c does not reuse it. b.mu must be held.
+func (b *builder) recordLocked(c pendingChange) error {
+	m, err := b.readManifest()
+	if err != nil {
+		return err
+	}
+	c.StagedAt = time.Now().UTC().Format(time.RFC3339)
 	kept := m.Changes[:0]
 	for _, old := range m.Changes {
 		if !sameChange(old, c) {
 			kept = append(kept, old)
+		} else if old.File != "" && old.File != c.File {
+			_ = os.RemoveAll(filepath.Join(b.filesDir(), old.File))
 		}
 	}
 	m.Changes = append(kept, c)
@@ -638,7 +654,7 @@ func (b *builder) unstage(raw json.RawMessage) (string, error) {
 		if sameChange(c, pendingChange{Kind: a.Kind, Name: a.Name}) {
 			found = true
 			if c.File != "" {
-				_ = os.Remove(filepath.Join(b.filesDir(), c.File))
+				_ = os.RemoveAll(filepath.Join(b.filesDir(), c.File))
 			}
 			continue
 		}

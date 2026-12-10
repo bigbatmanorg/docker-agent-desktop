@@ -36,6 +36,7 @@ permissions:
     - list_skills
     - read_skill
     - stage_skill
+    - stage_skill_folder
     - list_chats
     - read_chat
     - need_secret

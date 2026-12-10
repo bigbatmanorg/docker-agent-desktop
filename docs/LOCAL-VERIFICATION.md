@@ -70,6 +70,28 @@ replacement keeps every comment without a new runtime dependency. A user's file 
 | GUI check (built package, private display, mock model): Models section, coder picker, pick `mock-model-2` → settings saved and "Applies when this folder's agents are reloaded" with Reload agents → after reload the Team view shows `coder mock/mock-model-2` and the staged file has it; 4 screenshots read | Verified |
 | Real run with three local models behind the LAN gateway, through a logging proxy: lead `qwen4-low`, coder `qwen4-high`, reviewer `qwen4-none`; fixture bug fixed, `node test.js` printed `ok` | Verified (requests by role prompt: lead=qwen4-low, coder=qwen4-high, reviewer=qwen4-none; 70 s) |
 
+### M5 Builder imports a skill folder
+
+New builder tool `stage_skill_folder({path, name, location, summary})` (`bridge/skillfolder.go`): it
+copies a local skill folder (SKILL.md with frontmatter, plus references, scripts and assets) into the
+pending area. It refuses links and Windows reparse points, other special files, names Windows cannot
+hold, two names that differ only in case, more than 500 files or 20 MB, a missing SKILL.md, and a skill
+name that already exists at the target. The Apply card lists the files and shows SKILL.md; Apply
+copies the tree next to the target and renames it into place; nothing in it runs. The tool is on the
+builder's allow list (it only stages, like the other staging tools).
+
+| Check | Result |
+| --- | --- |
+| Go tests, Linux: nested tree copied byte for byte, restaging and `stage_skill` replace it, `unstage` removes it; every refusal (no SKILL.md, no frontmatter, reserved names, trailing dot, bad character, case collision, 501 files, 21 MB, file link, folder link, linked folder itself, relative path, a file, a missing path, bad name, bad location, existing skill in either location) stages nothing | Verified; `go vet` Linux and Windows clean |
+| Go tests on the Windows lab VM (Windows Server 2022, cross-compiled test binary): the six skill-folder tests, including a junction refused as a reparse point and drive paths with spaces and forward slashes | Verified, 6 of 6 |
+| The whole bridge test binary on the same VM | Partial: 147 passed, 9 skipped, 8 failed; all 8 need the `go` command on the VM to build the fake engine, which the VM does not have. Not run with a Go toolchain on Windows (that needs a Go download onto the VM) |
+| Unit: `targetOf`, `readPending` (files and SKILL.md), Apply in one rename, undo, an existing skill at the target is a problem and is not overwritten, a missing staged tree, a failed copy leaves no half-written skill and undoes the earlier writes; Apply card lists the files | Verified |
+| Integration `test/integration/skill-folder.test.ts` (real helper and engine, mock model, the shipped builder allow list): staged without asking, nothing written; Apply wrote the 3 files; the next chat read the skill (`read_skill`) and its reference file; the folder's script did not run; a folder with a link inside staged nothing | Verified, 2 of 2 |
+| GUI check (built package, private display, mock model): a real 26-file skill folder (a copy of one from the user's skill collection) staged by the builder; the Apply card showed "Skill folder … this folder", the 26 files and SKILL.md; Apply wrote them, byte-identical to the source (sha256 of all 26), no temporary folder left; 3 screenshots read | Verified |
+
+Found on the way: docker-agent v1.168.1 offers only `read_skill` for a local skill folder, not
+`read_skill_file`; the model reads reference files with the file tools (`docs/DOCKER-AGENT-FACTS.md`).
+
 ## Frameless window (2026-12-10)
 
 The system title bar is gone (`borderless` in `neutralino.config.json`). The app draws its own bar
