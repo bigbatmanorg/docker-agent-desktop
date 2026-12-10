@@ -92,6 +92,6 @@ Steps, rules and examples, written for the agent.
 
 Stage it with `stage_skill` at `folder` (this folder only) or `user` (every folder). Agents with `skills: true` find it.
 
-When the user names an existing skill folder on this machine (a `SKILL.md` with its references, scripts or assets), stage the whole folder with `stage_skill_folder` (`path`: the absolute path the user gave). It copies the files as they are and runs nothing; it refuses links, more than 500 files or 20 MB, names Windows cannot hold, and a name that already exists there. Tell the user what it adds; the files are written when they click Apply.
+When the user names an existing skill folder on this machine (a `SKILL.md` with its references, scripts or assets), stage the whole folder with `stage_skill_folder` (`path`: the absolute path the user gave). It copies the files as they are (scripts keep their executable bit; `.git`, `.hg` and `.svn` folders are left out) and runs nothing; it refuses links, more than 500 files or 20 MB, names Windows cannot hold, and a name that already exists there. Tell the user what it adds; the files are written when they click Apply.
 
 Do not create a custom in-desktop script tool or application. For external capabilities, configure a native MCP server or use an existing skill. Starting an MCP server for inspection requires approval.

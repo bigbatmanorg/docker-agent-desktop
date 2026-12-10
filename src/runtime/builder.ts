@@ -139,7 +139,7 @@ export function parseManifest(text: string): PendingManifest {
   const o = (raw ?? {}) as { changes?: unknown; secrets?: unknown };
   const changes = Array.isArray(o.changes) ? o.changes.filter((c): c is PendingChange => {
     const x = c as PendingChange;
-    return !!x && ['agent', 'skill', 'skill-folder', 'tool', 'group', 'instruction'].includes(x.kind) && typeof x.name === 'string' && (x.file === undefined || /^[A-Za-z0-9_.-]+$/.test(x.file));
+    return !!x && ['agent', 'skill', 'skill-folder', 'tool', 'group', 'instruction'].includes(x.kind) && typeof x.name === 'string' && (x.file === undefined || (/^[A-Za-z0-9_.-]+$/.test(x.file) && x.file !== '.' && x.file !== '..'));
   }) : [];
   const secrets = Array.isArray(o.secrets) ? o.secrets.filter((s): s is PendingSecret => {
     const x = s as PendingSecret;

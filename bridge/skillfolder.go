@@ -32,7 +32,12 @@ type skillFile struct {
 	Rel  string
 	Abs  string
 	Size int64
+	Info fs.FileInfo // from the scan (Lstat): the copy must open this very file
 }
+
+// vcsDirs are version-control folders: never copied, because a repository's config can run code
+// when git runs inside the skill folder later.
+var vcsDirs = map[string]bool{".git": true, ".hg": true, ".svn": true}
 
 // checkPathPart refuses a file or folder name that cannot be written on every supported system.
 func checkPathPart(part string) error {
@@ -52,22 +57,23 @@ func checkPathPart(part string) error {
 // scanSkillFolder lists the regular files of root, refusing what cannot be copied safely: links and
 // reparse points, other special files, names Windows cannot hold, two names that differ only in
 // case, and more than skillFolderMaxFiles files or skillFolderMaxBytes bytes.
-func scanSkillFolder(root string) ([]skillFile, error) {
+func scanSkillFolder(root string) ([]skillFile, []string, error) {
 	if !filepath.IsAbs(root) {
-		return nil, errors.New("path must be an absolute path to a folder")
+		return nil, nil, errors.New("path must be an absolute path to a folder")
 	}
 	root = filepath.Clean(root)
 	info, err := os.Lstat(root)
 	if err != nil {
-		return nil, fmt.Errorf("cannot read %s: %w", root, err)
+		return nil, nil, fmt.Errorf("cannot read %s: %w", root, err)
 	}
 	if info.Mode()&fs.ModeSymlink != 0 || isReparsePoint(info) {
-		return nil, fmt.Errorf("%s is a link; name the folder itself", root)
+		return nil, nil, fmt.Errorf("%s is a link; name the folder itself", root)
 	}
 	if !info.IsDir() {
-		return nil, fmt.Errorf("%s is not a folder", root)
+		return nil, nil, fmt.Errorf("%s is not a folder", root)
 	}
 	var files []skillFile
+	var skipped []string
 	var total int64
 	seen := map[string]string{}
 	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, werr error) error {
@@ -82,6 +88,13 @@ func scanSkillFolder(root string) ([]skillFile, error) {
 			return fmt.Errorf("%s is outside the folder", p)
 		}
 		rel = filepath.ToSlash(rel)
+		if vcsDirs[strings.ToLower(d.Name())] {
+			skipped = append(skipped, rel)
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		for _, part := range strings.Split(rel, "/") {
 			if err := checkPathPart(part); err != nil {
 				return fmt.Errorf("%s: %w", rel, err)
@@ -106,7 +119,7 @@ func scanSkillFolder(root string) ([]skillFile, error) {
 			return nil
 		}
 		total += fi.Size()
-		files = append(files, skillFile{Rel: rel, Abs: p, Size: fi.Size()})
+		files = append(files, skillFile{Rel: rel, Abs: p, Size: fi.Size(), Info: fi})
 		if len(files) > skillFolderMaxFiles {
 			return fmt.Errorf("the folder has more than %d files", skillFolderMaxFiles)
 		}
@@ -116,10 +129,10 @@ func scanSkillFolder(root string) ([]skillFile, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Rel < files[j].Rel })
-	return files, nil
+	return files, skipped, nil
 }
 
 // copySkillFiles copies files into dst (which must not exist), creating folders as needed. A file
@@ -146,10 +159,17 @@ func copyRegular(f skillFile, target string) error {
 		return err
 	}
 	defer in.Close()
-	if fi, err := in.Stat(); err != nil || !fi.Mode().IsRegular() || fi.Size() != f.Size {
+	// The opened file must be the one the scan saw: a file or folder swapped for a link since then
+	// opens something else and is refused.
+	if fi, err := in.Stat(); err != nil || !fi.Mode().IsRegular() || fi.Size() != f.Size || (f.Info != nil && !os.SameFile(fi, f.Info)) {
 		return errors.New("the file changed while it was copied")
 	}
-	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	// Scripts keep their executable bit; nothing else is carried over.
+	mode := os.FileMode(0o644)
+	if f.Info != nil && f.Info.Mode().Perm()&0o111 != 0 {
+		mode = 0o755
+	}
+	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
@@ -178,26 +198,16 @@ func (b *builder) stageSkillFolder(raw json.RawMessage) (string, error) {
 	if _, err := os.Lstat(filepath.Dir(target)); err == nil {
 		return "", fmt.Errorf("a skill named %s already exists at %s; choose another name, or change its SKILL.md with stage_skill", a.Name, filepath.Dir(target))
 	}
-	files, err := scanSkillFolder(a.Path)
+	files, skipped, err := scanSkillFolder(a.Path)
 	if err != nil {
 		return "", err
 	}
-	var skillMD *skillFile
-	for i := range files {
-		if files[i].Rel == "SKILL.md" {
-			skillMD = &files[i]
-		}
+	hasSkillMD := false
+	for _, f := range files {
+		hasSkillMD = hasSkillMD || f.Rel == "SKILL.md"
 	}
-	if skillMD == nil {
+	if !hasSkillMD {
 		return "", errors.New("the folder has no SKILL.md at its top")
-	}
-	text, err := os.ReadFile(skillMD.Abs)
-	if err != nil {
-		return "", err
-	}
-	md := strings.ReplaceAll(string(text), "\r\n", "\n")
-	if !strings.HasPrefix(md, "---\n") || !regexp.MustCompile(`(?m)^description:\s*\S`).MatchString(md) {
-		return "", errors.New("SKILL.md must start with --- frontmatter that has a description")
 	}
 
 	b.mu.Lock()
@@ -212,6 +222,13 @@ func (b *builder) stageSkillFolder(raw json.RawMessage) (string, error) {
 		_ = os.RemoveAll(tmp)
 		return "", err
 	}
+	// SKILL.md is checked in the copy, so the text checked is the text that is applied.
+	text, err := os.ReadFile(filepath.Join(tmp, "tree", "SKILL.md"))
+	md := strings.ReplaceAll(string(text), "\r\n", "\n")
+	if err != nil || !strings.HasPrefix(md, "---\n") || !regexp.MustCompile(`(?m)^description:\s*\S`).MatchString(md) {
+		_ = os.RemoveAll(tmp)
+		return "", errors.New("SKILL.md must start with --- frontmatter that has a description")
+	}
 	_ = os.RemoveAll(final)
 	if err := os.Rename(filepath.Join(tmp, "tree"), final); err != nil {
 		_ = os.RemoveAll(tmp)
@@ -225,7 +242,11 @@ func (b *builder) stageSkillFolder(raw json.RawMessage) (string, error) {
 	for _, f := range files {
 		size += f.Size
 	}
-	return fmt.Sprintf("Staged skill folder %s: %d files, %d bytes. Nothing is written until the user clicks Apply; new chats find it after that.", a.Name, len(files), size), nil
+	msg := fmt.Sprintf("Staged skill folder %s: %d files, %d bytes. Nothing is written until the user clicks Apply; new chats find it after that.", a.Name, len(files), size)
+	if len(skipped) > 0 {
+		msg += " Not copied (version control): " + strings.Join(skipped, ", ") + "."
+	}
+	return msg, nil
 }
 
 // cfgFilesDirEnsured returns files/, created.

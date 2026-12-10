@@ -130,6 +130,16 @@ describe('New chat page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'g' }));
     expect(screen.getByRole('button', { name: /^other/ }).getAttribute('aria-pressed')).toBe('true');
   });
+  test('"New chat here" is a one-shot request: the same folder can be asked for again after choosing another (review finding)', () => {
+    useAgents.setState({ newChatFolder: F });
+    render(<NewChatPage />);
+    expect(screen.getByRole('button', { name: 'f' }).getAttribute('aria-pressed')).toBe('true');
+    expect(useAgents.getState().newChatFolder).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'g' }));
+    expect(screen.getByRole('button', { name: 'g' }).getAttribute('aria-pressed')).toBe('true');
+    act(() => useAgents.getState().showNewChat(F));
+    expect(screen.getByRole('button', { name: 'f' }).getAttribute('aria-pressed')).toBe('true');
+  });
   test('a failed create keeps the typed text and shows the error on the page', async () => {
     useConversations.setState({ startChat: vi.fn(async () => ({ error: 'no model configured' })) });
     render(<NewChatPage />);

@@ -147,7 +147,7 @@ export async function writeSharedFiles(dir: string, instructions: boolean, ops: 
 /**
  * The built-in team file with the chosen model of each member (1.1 M4): `model: auto` under
  * `coder:`, `reviewer:` or `researcher:` becomes the ref. Only the built-in file goes through here,
- * whose layout test/staging-roles.test.ts pins, so a text replacement keeps every comment; a user's
+ * whose layout test/openui-instructions.test.ts pins, so a text replacement keeps every comment; a user's
  * own team file is staged unchanged.
  */
 export function withRoleModels(text: string, refs: Partial<Record<string, string>>): string {

@@ -12,7 +12,7 @@ Status: approved by the user on 2026-12-10 ("implement all milestones", then com
 
 ## Decisions (2026-12-10)
 
-- The agent-team handoff (`~/Downloads/agent-team-handoff/`) is used as input, not merged. Its
+- The agent-team handoff folder is used as input, not merged. Its
   YAML files are machine dumps without the decision comments, and its prompts carry the user's
   personal agent rules, so the useful parts are rewritten into the existing files.
 - The built-in team keeps its name `team`, so saved chats, defaults and user copies keep working.

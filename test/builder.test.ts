@@ -241,6 +241,8 @@ describe('staged skill folders', () => {
       expect(typeof targetOf({ kind: 'skill-folder', ...c }, p)).toBe('object');
     }
     expect(parseManifest(JSON.stringify({ changes: [{ kind: 'skill-folder', name: 'a', file: 'skilldir-a' }] })).changes).toHaveLength(1);
+    // A file name of . or .. would name the pending folder or its parent (review finding).
+    for (const file of ['.', '..']) expect(parseManifest(JSON.stringify({ changes: [{ kind: 'skill-folder', name: 'a', file }] })).changes).toHaveLength(0);
   });
 
   test('read lists its files and SKILL.md; Apply writes the tree in one rename and the undo removes it', async () => {

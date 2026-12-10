@@ -39,10 +39,14 @@ export function NewChatPage() {
   const requested = useAgents((s) => s.newChatFolder);
   const focused = useRuntime((s) => s.folder);
   const [folder, setFolder] = useState<string | null>(() => preselectFolder(folders, requested, last, focused));
-  // "New chat here" while the page is shown chooses that folder.
+  // "New chat here" chooses that folder once: the request is cleared when applied, so the same
+  // folder can be asked for again and a later visit to the page starts from the last choice.
   useEffect(() => {
-    if (requested && folders.includes(requested)) setFolder(requested);
-  }, [requested]);
+    if (requested && folders.includes(requested)) {
+      setFolder(requested);
+      useAgents.setState({ newChatFolder: null });
+    }
+  }, [requested, folders]);
   // A removed folder (or the first folder of a window) is replaced by the preselection.
   useEffect(() => {
     if (!folder || !folders.includes(folder)) setFolder(preselectFolder(folders, requested, last, focused));

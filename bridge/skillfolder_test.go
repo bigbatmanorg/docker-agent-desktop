@@ -239,3 +239,55 @@ func itoa(i int) string {
 	b, _ := json.Marshal(i)
 	return string(b)
 }
+
+// Review findings (1.1 M6): version-control folders are not copied; scripts keep +x; a file swapped
+// for a link between the scan and the copy is refused.
+func TestStageSkillFolderSkipsVersionControl(t *testing.T) {
+	b := testBuilder(t, "exit:0:")
+	src := writeTree(t, map[string]string{"SKILL.md": skillMD, ".git/config": "[core]\n\tfsmonitor = evil\n", ".git/hooks/post-checkout": "x", "refs/a.md": "a", "sub/.hg/hgrc": "x"})
+	out, err := stageFolder(t, b, src, "pdf-tools", "folder")
+	if err != nil || !strings.Contains(out, "2 files") || !strings.Contains(out, "Not copied (version control): .git, sub/.hg.") {
+		t.Fatalf("%v %s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(b.filesDir(), "skilldir-pdf-tools", ".git")); !os.IsNotExist(err) {
+		t.Fatal(".git was copied")
+	}
+}
+
+func TestStageSkillFolderKeepsExecutableBit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no executable bit on Windows")
+	}
+	b := testBuilder(t, "exit:0:")
+	src := writeTree(t, map[string]string{"SKILL.md": skillMD, "scripts/run.sh": "#!/bin/sh\n"})
+	if err := os.Chmod(filepath.Join(src, "scripts", "run.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stageFolder(t, b, src, "pdf-tools", "folder"); err != nil {
+		t.Fatal(err)
+	}
+	for rel, want := range map[string]os.FileMode{"scripts/run.sh": 0o755, "SKILL.md": 0o644} {
+		fi, err := os.Stat(filepath.Join(b.filesDir(), "skilldir-pdf-tools", filepath.FromSlash(rel)))
+		if err != nil || fi.Mode().Perm()&0o111 != want&0o111 {
+			t.Fatalf("%s: %v %v", rel, err, fi.Mode())
+		}
+	}
+}
+
+func TestCopyRefusesAFileSwappedForALinkAfterTheScan(t *testing.T) {
+	src := writeTree(t, map[string]string{"SKILL.md": skillMD, "refs/a.md": "same"})
+	outside := writeTree(t, map[string]string{"secret.md": "SECR"})
+	files, _, err := scanSkillFolder(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := filepath.Join(src, "refs", "a.md")
+	_ = os.Remove(a)
+	if err := os.Symlink(filepath.Join(outside, "secret.md"), a); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	err = copySkillFiles(files, filepath.Join(t.TempDir(), "tree"))
+	if err == nil || !strings.Contains(err.Error(), "changed while it was copied") {
+		t.Fatalf("the swapped file was copied: %v", err)
+	}
+}
