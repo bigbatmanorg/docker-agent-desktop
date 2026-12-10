@@ -156,6 +156,23 @@ deleted afterwards; `flow-1.2.sh m3live`): CLI configuration on, the built-in as
 auto` → chat header "Default (<CLI default_model>)", the gateway answered, Activity → Agents shows
 `root lab/<model>`. Verified, 3 of 3; screenshots read.
 
+### 1.2.0 release checks
+
+Package built from `6656f1d` plus the version change (`npm run build`), 1.2.0 for Linux x86_64 and
+Windows x86_64.
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit`, unit tests | Verified: 961 passed, 119 skipped (integration), 0 failed |
+| Go (`go vet`, `go test ./...`), `npm run check:scope` | Verified |
+| Integration suite with the built helper and the pinned engine (`test/integration`, telemetry off) | Failed once: 118 passed, 1 failed. `memory.test.ts` "after a restart…": in one model batch of 5 parallel `add_memory` calls, 1 got docker-agent's `UNIQUE constraint failed` (ids from `time.Now().UnixNano()`, DOCKER-AGENT-FACTS "Memory"); nothing was lost silently (the test's count assertions passed), but its Linux-only expectation that all 5 succeed failed. The file alone afterwards: 5 of 5 runs passed. Test unchanged since 1.0.0; not changed here |
+| Windows GUI check of the 1.2.0 zip (Windows Server 2022 lab VM, logged-on desktop, `install.ps1` from the release folder, private data home and `USERPROFILE`, mock model over an SSH reverse tunnel, UI Automation, `.work/win/flow12.ps1`) | Verified, 22 of 22 (third run; the first two stopped on harness mistakes: the New chat page's agent cards are toggles and its field is "First message"; a text match on Activity hit the chat's fallback notice instead of the Agents tab). First start downloads and verifies the engine; M1 discovery; M2 add `memory` / remove `shell` (file on disk, comment kept, staged-copy check passed with Windows paths); M4 plan written in a chat, Plans (1), content; M3 CLI configuration on, the desktop model disabled with the reason, a fallback chat, Activity → Agents "Model fallbacks"; helper and engine end with the window. 6 screenshots read |
+| Linux GUI | Per milestone above; `m1 m2` and `m3live` again on the review-fix build |
+
+Not checked: Go tests on Windows; the update from 1.1.0 to 1.2.0 through the app's updater (the
+updater and installers are unchanged since 1.1.0, where it was checked); a Windows 10/11 desktop
+edition.
+
 ## 1.1 (2026-12-10, `docs/PLAN-1.1.md`)
 
 ### M1 left panel and pages, M2 New chat page
