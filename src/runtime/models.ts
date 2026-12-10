@@ -28,8 +28,10 @@ export function defaultModelName(s: ModelSettings, cliDefault: string | null = n
  * environment, which Docker Agent never reads); an endpoint defined only here is unknown to it
  * unless the CLI `config.yaml` names a provider of that name.
  */
-export function cliProviderBlock(p: ProviderSettings['providers'][number], s: ModelSettings, cli: { providers: string[] } | null): string | null {
+export function cliProviderBlock(p: ProviderSettings['providers'][number], s: ModelSettings, cli: { providers: string[]; error?: string | null } | null): string | null {
   if (!s.cliConfig || !cli || p.kind !== 'custom' || cli.providers.includes(p.id)) return null;
+  // An unreadable config.yaml is not one that "names no providers" (1.2 review finding 5).
+  if (cli.error) return `the Docker Agent CLI configuration could not be read: ${cli.error}`;
   return `not in the Docker Agent CLI configuration (its config.yaml names ${cli.providers.length ? cli.providers.join(', ') : 'no providers'})`;
 }
 

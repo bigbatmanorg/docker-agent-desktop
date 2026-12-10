@@ -28,8 +28,17 @@ export const isOneClick = (type: string) => (ONE_CLICK_TYPES as readonly string[
 
 /** YAML anchors, aliases or merge keys: a line edit could change what they share. */
 export function hasYamlReferences(text: string): boolean {
+  // Lines of a block scalar (`instruction: |`) are text: Markdown such as *bold* is no alias
+  // (1.2 review finding 3).
+  let block = -1;
   return text.split(/\r?\n/).some((l) => {
+    const indent = l.length - l.trimStart().length;
+    if (block >= 0) {
+      if (!l.trim() || indent > block) return false;
+      block = -1;
+    }
     const code = l.replace(/\s#.*$/, '').replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
+    if (/(^|[\s:-])[|>][-+0-9]*\s*$/.test(code)) block = indent;
     return /(^|[\s[{,:])[&*][A-Za-z0-9_-]/.test(code) || /<<\s*:/.test(code);
   });
 }

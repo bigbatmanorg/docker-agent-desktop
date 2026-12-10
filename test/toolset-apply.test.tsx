@@ -38,6 +38,7 @@ import { useAgents } from '../src/stores/agents.ts';
 import { useRuntime } from '../src/stores/runtime.ts';
 import { AgentsScreen } from '../src/ui/agents/AgentsScreen.tsx';
 import { clearToolsetTypes } from '../src/ui/agents/ToolsetEdit.tsx';
+import { stagedPath } from '../src/ui/agents/engine.ts';
 import { ConfirmHost } from '../src/ui/kit/confirm.tsx';
 import { TooltipProvider } from '../src/ui/kit/menu.tsx';
 
@@ -54,7 +55,10 @@ beforeEach(() => {
   Object.assign(window, { NL_PID: '7', NL_OS: 'Linux' });
   const config = { agents: [{ Name: 'root', model: 'auto', toolsets: [{ type: 'shell' }] }] };
   useRuntime.setState({ folder: '/f', projects: { '/f': { state: 'running', api: { getAgentConfig: async () => config } as never, agents: [{ name: 'mine', source: 'global' as const, path: PATH, description: '' }], projectDir: '/p', stopped: null } } });
-  useAgents.setState({ folder: '/f', selected: 'mine', controls: { '/f': { home: '/h', folder: '/f', projectDir: '/p', bridge: 'b', runtime: 'r', restart } as never }, projectAgents: {} });
+  const control = { home: '/h', folder: '/f', projectDir: '/p', bridge: 'b', runtime: 'r', restart };
+  useAgents.setState({ folder: '/f', selected: 'mine', controls: { '/f': control as never }, projectAgents: {} });
+  // The runtime loaded the same text (staging copies agent files as they are).
+  files.set(stagedPath(control as never, 'mine'), TEXT);
 });
 afterEach(cleanup);
 
@@ -90,6 +94,23 @@ describe('applying a toolset change', () => {
     await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: /Apply/ })));
     expect((await within(dialog).findByRole('alert')).textContent).toContain('The file changed since it was read; nothing was written');
     expect(writes).toEqual([]);
+  });
+  test('the runtime loaded an older version of the file: nothing is written (review finding 1)', async () => {
+    // Two MCP servers swapped in an editor: the card indices come from what the runtime loaded.
+    files.set(stagedPath(useAgents.getState().controls['/f']!, 'mine'), 'agents:\n  root:\n    model: auto\n    toolsets:\n      - type: todo\n');
+    const dialog = await addTodo();
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('The runtime still uses an older version of this file');
+    expect(writes).toEqual([]);
+    expect(restart).not.toHaveBeenCalled();
+  });
+  test('the runtime is starting (busy): put back, not reported as rejected (review finding 2)', async () => {
+    restart.mockImplementation(async () => 'busy');
+    const dialog = await addTodo();
+    const alert = (await within(dialog).findByRole('alert')).textContent ?? '';
+    expect(alert).toContain('the runtime was starting, so nothing was restarted and the previous file was put back');
+    expect(alert).not.toContain('rejected');
+    expect(writes).toEqual([ADDED, TEXT]);
+    expect(restart).toHaveBeenCalledTimes(1);
   });
   test('restart cancelled (a turn is running): the previous file is put back', async () => {
     restart.mockImplementation(async () => 'cancelled');

@@ -46,6 +46,10 @@ describe('default model and providers with the CLI configuration', () => {
     expect(cliProviderBlock(endpoint, on, null)).toBeNull();
     expect(cliProviderBlock(endpoint, on, { providers: [] })).toMatch(/names no providers/);
   });
+  test('an unreadable config.yaml says so, not "names no providers" (review finding 5)', () => {
+    const r = cliProviderBlock(endpoint, { ...base, cliConfig: true }, { providers: [], error: 'Could not read config.yaml: bad indentation' });
+    expect(r).toBe('the Docker Agent CLI configuration could not be read: Could not read config.yaml: bad indentation');
+  });
 });
 
 describe('model menu with the CLI configuration on', () => {

@@ -48,9 +48,12 @@ Each toolset of an agent file of the app's own (global or folder) has **Remove**
 click, and the others listed with their summary and docs. Both open a review with the diff; Apply
 checks the new text with docker-agent, writes only if the file is still what was read, and
 restarts the runtime; a cancelled restart or a rejected file puts the previous file back. Remove
-takes exactly the selected block-style item (comments and other sections kept; the empty list
-becomes `toolsets: []`); flow style, anchors, a duplicate type or a file that moved refuse with
-the reason. Built-in agents point to Edit YAML / Change with builder, native ones to the original
+takes exactly the selected block-style item (other sections and comments outside the item kept;
+a comment indented inside the item, and an inline comment on a `toolsets:` line that becomes
+`toolsets: []` or goes away, go with it; the empty list becomes `toolsets: []`); flow style,
+anchors, a duplicate type or a file that moved refuse with the reason. Apply also refuses when the
+runtime's staged copy differs from the file (edited outside since the runtime started): the cards
+and the index of a removal come from what the runtime loaded. Built-in agents point to Edit YAML / Change with builder, native ones to the original
 file.
 
 Probe (pinned v1.168.1): each bare `- type: X` of the 13 one-click types validates with tools;
@@ -126,6 +129,32 @@ everything after `--` is an argument; the plan toolset's tools are `write_plan`,
 
 Not checked in the window: the stale refresh while the page is open (a plan cannot change while
 the Agents screen is in front; unit test only), a failing list (unit test only), Windows.
+
+### 1.2 review
+
+Independent review (fresh-context agent, read-only) of `git diff 18eaa06..454d8a1` against
+`docs/PLAN-1.2.md`: no blockers.
+
+| # | Finding | Severity | Disposition |
+| --- | --- | --- | --- |
+| 1 | A toolset edit used card indices from the runtime's loaded config but applied them to the file read now; after an outside edit without a restart, Remove could take another unnamed toolset of the same type | important | Fixed: Apply refuses when the staged copy differs from the file ("reload the folder's agents"); test fails on the old code |
+| 2 | A restart that found the runtime starting (`busy`) was reported as "docker-agent rejected the file" and restarted again | important | Fixed for toolset edits: put back, one restart call, the message says the runtime was starting; test. YamlDialog has the same older pattern: backlog |
+| 3 | The YAML anchor check took Markdown `*bold*` in a block-scalar instruction for an alias and refused the edit | minor | Fixed: block-scalar lines are text; tests |
+| 4 | Remove drops a comment indented inside the item and an inline comment on an emptied `toolsets:` line, while this document said "comments kept" | minor | Documented (M2 entry corrected); behaviour by design |
+| 5 | An unreadable CLI `config.yaml` was described as "names no providers" | minor | Fixed: the reason names the read error; test |
+| 6 | Before the first CLI configuration read finishes, blocked endpoints are briefly clickable | minor | Backlog (the engine refuses the model at the first message, as before 1.2) |
+| 7 | Opening the Agents screen runs `docker-agent plans list` | minor | Accepted: a short read-only list that the Plans item needs; the plan's "no subprocess from opening a view" is about starting toolsets |
+| 8 | Spec drift: only custom endpoints are blocked (catalog providers stay usable); "Default" names the CLI `default_model`; the Plans item shows only with plans; discovery results are kept per staged file and hash instead of cleared on agent switch | minor | Reported to the owner for sign-off with the release |
+| 9 | GUI evidence differs from the literal "Done when" (memory/shell on fixture agents; mock instead of the LiteLLM gateway) | minor | M3 checked live against the gateway (below); M2 kind-equivalent, kept |
+| 10 | Toolset types cached per engine path, not per version | backlog | Backlog (memory only, cleared on app start) |
+
+After the fixes, on the rebuilt package: Linux GUI flow `m1 m2` again, 24 of 24 PASS (add `memory`,
+remove `shell` through the new staged-copy check, two restarts); screenshot read.
+
+Live check M3 (LiteLLM gateway of the lab, scratch profile, key only in the scratch CLI `.env`,
+deleted afterwards; `flow-1.2.sh m3live`): CLI configuration on, the built-in assistant with `model:
+auto` → chat header "Default (<CLI default_model>)", the gateway answered, Activity → Agents shows
+`root lab/<model>`. Verified, 3 of 3; screenshots read.
 
 ## 1.1 (2026-12-10, `docs/PLAN-1.1.md`)
 

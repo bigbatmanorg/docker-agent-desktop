@@ -86,6 +86,14 @@ test('YAML references: anchors, aliases, merge keys; not inside quotes or commen
   expect(hasYamlReferences('instruction: Read files & answer')).toBe(false);
 });
 
+test('YAML references: Markdown in a block scalar is text, not an alias (review finding 3)', () => {
+  const md = 'agents:\n  a:\n    instruction: |\n      Be *very* careful.\n\n      Run `ls *-test`.\n    toolsets:\n      - type: shell\n';
+  expect(hasYamlReferences(md)).toBe(false);
+  expect(hasYamlReferences(md.replace('\n', '\r\n'))).toBe(false);
+  expect(hasYamlReferences('a:\n  b: >-\n    *text*\n  c: *alias\n')).toBe(true);
+  expect(hasYamlReferences('- |\n  *x*\n- *y\n')).toBe(true);
+});
+
 test('toolset types from the engine; the one-click list is a subset of them', () => {
   // Real `toolsets --format json` of v1.168.1 is a list of {type, summary, docs}.
   const types = parseToolsetTypes(JSON.stringify([{ type: 'shell', summary: 'Execute shell commands', docs: 'https://docker.github.io/docker-agent/tools/shell' }, { type: 'x', docs: 'javascript:alert(1)' }, { nope: 1 }]));

@@ -28,6 +28,7 @@ import { SkillsPanel } from './SkillsPanel.tsx';
 import { MemoryNavItem, MemoryPanel } from './MemoryPanel.tsx';
 import { PlansNavItem, PlansPanel } from './PlansPanel.tsx';
 import { NativeSourcePicker } from './NativeSourcePicker.tsx';
+import { stagedPath } from './engine.ts';
 
 /** The Agents screen's selection that shows the shared memory instead of an agent. */
 const MEMORY_VIEW = '\u0000memory';
@@ -65,13 +66,15 @@ const screenProjectAgents = () => {
   return (s.folder ? s.projectAgents[s.folder] : undefined) ?? { names: [], choice: null };
 };
 
+const RESTART_BUSY = 'The runtime is starting right now; nothing was restarted. Try again in a moment.';
+
 async function restartAfter(reason: string, file: string | null): Promise<string | null | 'cancelled'> {
   const control = screenControl();
   if (!control) return 'The runtime is not running.';
   const r = await control.restart(reason);
   if (r === 'cancelled') return r;
   // Nothing was restarted: say so instead of "Runtime restarted" (review U14).
-  if (r === 'busy') return 'The runtime is starting right now; nothing was restarted. Try again in a moment.';
+  if (r === 'busy') return RESTART_BUSY;
   if (r && file && r.includes(file)) return r;
   useToasts.getState().push({ level: 'success', title: 'Runtime restarted', body: `${reason} Chats now use the new agent definitions.` });
   if (r) useToasts.getState().push({ level: 'warning', title: 'Some agent files were not loaded', body: r.slice(0, 400) });
@@ -254,12 +257,20 @@ async function applyAgentEdit(agent: AgentInfo, before: string, after: string, r
   const err = await checkAgentText(control.bridge, control.runtime, control.home, agent.name, after, useSettings.getState().settings.genUi.instructions);
   if (err) throw new Error(`docker-agent does not accept the changed file; nothing was written.\n\n${err}`);
   if ((await readText(agent.path)) !== before) throw new Error('The file changed since it was read; nothing was written. Open the agent again.');
+  // The toolset cards (and the index a removal uses) come from what the runtime loaded: the
+  // staged copy. If the file was edited since, they may name another toolset (1.2 review finding 1).
+  const staged = stagedPath(control, agent.name);
+  if (!(await exists(staged)) || (await readText(staged)) !== before) {
+    throw new Error('The runtime still uses an older version of this file, so the toolsets shown may not match it; nothing was written. Reload the folder\'s agents, then try again.');
+  }
   await writeText(agent.path, after);
   await log(`agents: toolsets of ${agent.path} changed`);
   const r = await restartAfter(reason, agent.path);
-  if (r === 'cancelled') {
+  if (r === 'cancelled' || r === RESTART_BUSY) {
     await writeText(agent.path, before);
-    throw new Error('Not changed: the restart was cancelled, so the previous file was put back.');
+    throw new Error(r === 'cancelled'
+      ? 'Not changed: the restart was cancelled, so the previous file was put back.'
+      : 'Not changed: the runtime was starting, so nothing was restarted and the previous file was put back. Try again in a moment.');
   }
   if (r) {
     await writeText(agent.path, before);
