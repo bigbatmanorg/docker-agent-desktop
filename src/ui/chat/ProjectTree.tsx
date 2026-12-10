@@ -1,30 +1,26 @@
-// The sidebar of a window with several folders (roadmap 0.4 milestone 5): "Add folder…", search
-// across all folders, and per folder a header (name, runtime state, collapse, new chat, menu) with
-// its chats under it. A folder's chats come from its runtime when it runs and from chats.json
-// otherwise, so a collapsed or stopped folder still lists them.
-import { AlertTriangle, Bot, Check, ChevronDown, ChevronRight, Cpu, Ellipsis, Files, FileText, FolderOpen, FolderPlus, ListChecks, Loader2, MessageSquare, Pencil, Plus, RefreshCw, Search, ShieldAlert, SquareArrowOutUpRight, Star, Tag, TextSearch, Trash2, X } from 'lucide-react';
+// The sidebar's chat list (roadmap 0.4 milestone 5; 1.1 M1): search across all folders, the
+// Starred section (starred chats of every folder), and per folder a header (name, runtime state,
+// collapse, menu) with its chats under it. A folder's chats come from its runtime when it runs and
+// from chats.json otherwise, so a collapsed or stopped folder still lists them. New chats start on
+// the New chat page; "New chat here" in a folder's menu opens it with that folder.
+import { AlertTriangle, Bot, Check, ChevronDown, ChevronRight, Ellipsis, Files, FileText, FolderOpen, Loader2, MessageSquare, MessageSquarePlus, Pencil, RefreshCw, Search, ShieldAlert, SquareArrowOutUpRight, Star, Tag, TextSearch, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { matchesQuery, MESSAGE_SEARCH_CAP, sessionText } from '../../client/search.ts';
 import type { DockerAgentApi } from '../../client/api.ts';
 import { basename } from '../../platform/paths.ts';
 import { cachedChatList, parseTagInput } from '../../runtime/chats.ts';
-import { effectiveDefault } from '../../runtime/agent-files.ts';
-import { newChatModel } from '../../runtime/models.ts';
 import type { RuntimeState } from '../../runtime/project-runtime.ts';
-import { useAgents, useFolderDefault } from '../../stores/agents.ts';
+import { useAgents } from '../../stores/agents.ts';
 import { useConversations, useFolderChats, type FolderChats } from '../../stores/conversations.ts';
-import { useFolderAgents, useProject, useRuntime } from '../../stores/runtime.ts';
+import { useProject, useRuntime } from '../../stores/runtime.ts';
 import { useSettings } from '../../stores/settings.ts';
-import { useToasts } from '../../stores/toasts.ts';
 import { workspaceActions } from '../../stores/workspace.ts';
 import { Button } from '../kit/button.tsx';
 import { confirmAction } from '../kit/confirm.tsx';
 import { Input } from '../kit/input.tsx';
 import { cn, formatDate } from '../utils.ts';
-import { AgentRow, orderedAgents } from './AgentPicker.tsx';
 import { openDiagnostics } from '../DiagnosticsDialog.tsx';
 import { openFiles } from '../FilesDialog.tsx';
-import { ModelList, modelTriggerText } from './ChatMenus.tsx';
 
 /** One chat in the tree: from the runtime's session list or from chats.json. */
 export interface ChatItem { id: string; title: string; date: string | null; agent: string | null; favourite?: boolean; tags?: string[] }
@@ -47,16 +43,12 @@ export function parseTreeQuery(query: string): { text: string; tags: string[] } 
   return { text: words.filter((w) => !(w.startsWith('#') && w.length > 1)).join(' '), tags };
 }
 
-/** Whether a chat passes the search and the favourites filter; `hit`: its message text matched. */
-export function chatMatches(c: ChatItem, q: { text: string; tags: string[] }, favouritesOnly: boolean, hit: boolean): boolean {
-  if (favouritesOnly && !c.favourite) return false;
+/** Whether a chat passes the search; `hit`: its message text matched. */
+export function chatMatches(c: ChatItem, q: { text: string; tags: string[] }, hit: boolean): boolean {
   const own = (c.tags ?? []).map((t) => t.toLowerCase());
   if (!q.tags.every((t) => own.includes(t))) return false;
   return !q.text || matchesQuery((c.title || 'Untitled chat').toLowerCase(), q.text) || hit;
 }
-
-/** Selection mode of the sidebar ("Select" → checkboxes → "Delete N chats"). */
-export interface Selection { ids: Map<string, string>; toggle(folder: string, id: string): void }
 
 const folderName = (f: string) => basename(f) || f;
 
@@ -94,9 +86,15 @@ function blurActive() {
   if (el instanceof HTMLElement) el.blur();
 }
 
-/** A chat row: open, rename, delete; markers for a running turn and a waiting approval. */
-export function ChatRow({ folder, item, running, selection }: { folder: string; item: ChatItem; running: boolean; selection?: Selection | null }) {
-  const selected = useConversations((x) => x.selected?.sessionId === item.id);
+/**
+ * A chat row: open, star, tag, rename, delete; markers for a running turn and a waiting approval.
+ * `withFolder`: the row names its folder (the Starred section lists chats of every folder).
+ */
+export function ChatRow({ folder, item, running, withFolder }: { folder: string; item: ChatItem; running: boolean; withFolder?: boolean }) {
+  // Marked only while the chat is what the main panel shows (not behind a page or New chat).
+  const isSelected = useConversations((x) => x.selected?.sessionId === item.id);
+  const chatShown = useAgents((x) => x.view === 'chat');
+  const selected = isSelected && chatShown;
   const rename = useConversations((x) => x.rename);
   const setFavourite = useConversations((x) => x.setFavourite);
   const setTags = useConversations((x) => x.setTags);
@@ -198,15 +196,6 @@ export function ChatRow({ folder, item, running, selection }: { folder: string; 
   const needsRuntime = running ? undefined : 'Available while the folder’s runtime runs';
   return (
     <div className={cn('group relative flex items-center rounded-md hover:bg-accent', selected && 'bg-accent')}>
-      {selection ? (
-        <input
-          type="checkbox"
-          className="ml-1.5 size-3.5 shrink-0 accent-primary"
-          aria-label={`Select ${title0}`}
-          checked={selection.ids.has(item.id)}
-          onChange={() => selection.toggle(folder, item.id)}
-        />
-      ) : null}
       <button className="flex min-w-0 flex-1 flex-col items-start py-1 pl-6 pr-1 text-left" aria-current={selected ? 'page' : undefined} onClick={() => void workspaceActions().openChat(folder, item.id)}>
         <span className="flex w-full items-center gap-1.5">
           {marker === 'approval' ? (
@@ -217,9 +206,10 @@ export function ChatRow({ folder, item, running, selection }: { folder: string; 
             <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
           )}
           <span className="truncate text-[13px]">{title0}</span>
-          {item.favourite ? <Star className="size-3 shrink-0 fill-warning text-warning" aria-label="favourite" /> : null}
+          {item.favourite ? <Star className="size-3 shrink-0 fill-warning text-warning" aria-label="starred" /> : null}
         </span>
         <span className="w-full truncate pl-5 text-[11px] text-muted-foreground">
+          {withFolder ? <span aria-label={`in folder ${folderName(folder)}`} title={folder}>{folderName(folder)} · </span> : null}
           {item.agent ?? 'no agent'}{item.date ? ` · ${formatDate(item.date)}` : ''}
         </span>
         {item.tags?.length ? (
@@ -229,13 +219,13 @@ export function ChatRow({ folder, item, running, selection }: { folder: string; 
         ) : null}
       </button>
       {/* Over the row's end, so a title uses the full width until the row is hovered (UI-REVIEW S1). */}
-      <div className={cn('pointer-events-none absolute inset-y-0 right-0 flex items-center rounded-r-md bg-accent pl-1 pr-1 opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100', selection && 'hidden')}>
+      <div className={cn('pointer-events-none absolute inset-y-0 right-0 flex items-center rounded-r-md bg-accent pl-1 pr-1 opacity-0 focus-within:pointer-events-auto focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100')}>
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label={item.favourite ? `Remove ${title0} from favourites` : `Add ${title0} to favourites`}
+          aria-label={item.favourite ? `Unstar ${title0}` : `Star ${title0}`}
           aria-pressed={!!item.favourite}
-          title={item.favourite ? 'Remove from favourites' : 'Add to favourites'}
+          title={item.favourite ? 'Unstar' : 'Star (listed under Starred)'}
           onClick={() => void setFavourite(item.id, !item.favourite)}
         >
           <Star className={cn(item.favourite && 'fill-warning text-warning')} />
@@ -250,77 +240,6 @@ export function ChatRow({ folder, item, running, selection }: { folder: string; 
           <Trash2 />
         </Button>
       </div>
-    </div>
-  );
-}
-
-/**
- * "+" on a folder header: the folder's agents, default first, and the model the new chat starts
- * on (roadmap 0.5 milestone 1); starts the runtime when needed.
- */
-function NewChatMenu({ folder }: { folder: string }) {
-  const agents = useFolderAgents(folder);
-  const folderDefault = useFolderDefault(folder);
-  const globalDefault = useSettings((s) => s.settings.defaultAgent);
-  const settings = useSettings((s) => s.settings);
-  const create = useConversations((s) => s.createSession);
-  const [open, setOpen, ref] = usePopover();
-  // undefined: each agent's own model (else the default); null: the default model.
-  const [model, setModel] = useState<string | null | undefined>(undefined);
-  const [choosingModel, setChoosingModel] = useState(false);
-  const defaultAgent = effectiveDefault(folderDefault, globalDefault, agents.map((a) => a.name));
-  const name = folderName(folder);
-  return (
-    // Not `relative`: the list is placed under the whole folder header, so it stays inside the sidebar.
-    <div ref={ref}>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        aria-label={`New chat in ${name}`}
-        title={`New chat in ${name}`}
-        aria-expanded={open}
-        onClick={() => {
-          setOpen(!open);
-          setChoosingModel(false);
-          if (!open) void workspaceActions().ensureStarted(folder);
-        }}
-      >
-        <Plus />
-      </Button>
-      {open ? (
-        <div role="group" aria-label={`Choose the agent for the new chat in ${name}`} className="absolute inset-x-0 top-full z-40 mt-1 flex flex-col gap-0.5 rounded-md border bg-popover p-1 shadow-md">
-          <button className="flex items-center gap-1 rounded-sm px-2 py-1 text-left text-[11px] hover:bg-accent" aria-label="Model for the new chat" aria-expanded={choosingModel} onClick={() => setChoosingModel(!choosingModel)}>
-            <Cpu className="size-3.5 text-muted-foreground" />
-            <span className="truncate">Model: {model === undefined ? "each agent's own" : modelTriggerText(model, settings)}</span>
-            <ChevronDown className="size-3 text-muted-foreground" />
-          </button>
-          {choosingModel ? (
-            <div role="group" aria-label="Choose the model" className="flex flex-col gap-0.5 border-b pb-1">
-              <ModelList chosen={model ?? null} onPick={(m) => { setModel(m); setChoosingModel(false); }} />
-            </div>
-          ) : null}
-          <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">Choose the agent for the new chat</div>
-          {agents.length === 0 ? <div className="px-2 py-1.5 text-[12px] text-muted-foreground">Starting the runtime of this folder…</div> : null}
-          {orderedAgents(agents, defaultAgent).map((a) => (
-            <button
-              key={a.name}
-              className="rounded-sm px-2 py-1.5 text-left hover:bg-accent focus-visible:bg-accent"
-              onClick={() => {
-                setOpen(false);
-                useAgents.getState().setView('chats');
-                useRuntime.getState().setFolder(folder);
-                void create(folder, a.name, model);
-              }}
-            >
-              <AgentRow a={a} isDefault={a.name === defaultAgent} />
-              <div className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground" aria-label={`Model of ${a.name}`}>
-                <Cpu className="size-3" />
-                <span className="truncate">{modelTriggerText(newChatModel(model, a.name, settings), settings)}</span>
-              </div>
-            </button>
-          ))}
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -347,6 +266,7 @@ function FolderMenu({ folder }: { folder: string }) {
       </Button>
       {open ? (
         <div role="menu" aria-label={`Folder ${name}`} className="absolute right-0 top-7 z-40 flex w-56 flex-col gap-0.5 rounded-md border bg-popover p-1 shadow-md">
+          {item(<MessageSquarePlus className="size-3.5" />, 'New chat here', async () => useAgents.getState().showNewChat(folder))}
           {item(<Bot className="size-3.5" />, 'Agents', () => a.showAgents(folder))}
           {item(<RefreshCw className="size-3.5" />, 'Reload agents', () => a.reloadAgents(folder))}
           {item(<FolderOpen className="size-3.5" />, 'Reveal folder', () => a.reveal(folder))}
@@ -360,7 +280,9 @@ function FolderMenu({ folder }: { folder: string }) {
   );
 }
 
-function FolderNode({ folder, collapsed, filter, selection }: { folder: string; collapsed: boolean; filter: ((folder: string, c: ChatItem) => boolean) | null; selection: Selection | null }) {
+type ChatFilter = ((folder: string, c: ChatItem) => boolean) | null;
+
+function FolderNode({ folder, collapsed, filter }: { folder: string; collapsed: boolean; filter: ChatFilter }) {
   const project = useProject(folder);
   const state: RuntimeState = project?.state ?? 'stopped';
   const chats = useFolderChats(folder);
@@ -388,7 +310,6 @@ function FolderNode({ folder, collapsed, filter, selection }: { folder: string; 
           <span className="truncate text-[13px] font-semibold">{name}</span>
           <span className={cn('ml-1 inline-block size-2 shrink-0 rounded-full', dot.cls)} role="img" aria-label={`runtime ${dot.label}`} title={`Runtime ${dot.label}`} />
         </button>
-        <NewChatMenu folder={folder} />
         <FolderMenu folder={folder} />
       </div>
       {state === 'failed' && project?.stopped ? (
@@ -406,40 +327,12 @@ function FolderNode({ folder, collapsed, filter, selection }: { folder: string; 
           {shown.length === 0 && !filter ? <div className="py-1 pl-7 text-[11px] text-muted-foreground">No chats in this folder yet.</div> : null}
           {shown.map((c) => (
             <div role="listitem" key={c.id}>
-              <ChatRow folder={folder} item={c} running={state === 'running'} selection={selection} />
+              <ChatRow folder={folder} item={c} running={state === 'running'} />
             </div>
           ))}
         </div>
       ) : null}
     </section>
-  );
-}
-
-function AddFolder() {
-  const recent = useSettings((s) => s.settings.recentFolders);
-  const folders = useSettings((s) => s.settings.workspace.folders);
-  const [open, setOpen, ref] = usePopover();
-  const others = recent.filter((f) => !folders.includes(f));
-  return (
-    <div className="relative" ref={ref}>
-      <Button variant="outline" className="w-full" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <FolderPlus /> Add folder…
-      </Button>
-      {open ? (
-        <div role="group" aria-label="Add a folder" className="absolute left-0 top-10 z-40 flex w-72 flex-col gap-0.5 rounded-md border bg-popover p-1 shadow-md">
-          <button className="flex items-center gap-2 rounded-sm px-2 py-1.5 text-left text-[12px] hover:bg-accent" onClick={() => { setOpen(false); void workspaceActions().addFolder(null); }}>
-            <FolderOpen className="size-3.5" /> Choose a folder…
-          </button>
-          {others.length ? <div className="px-2 pt-1 text-[11px] text-muted-foreground">Recent folders</div> : null}
-          {others.map((f) => (
-            <button key={f} className="flex flex-col items-start rounded-sm px-2 py-1 text-left hover:bg-accent" title={f} onClick={() => { setOpen(false); void workspaceActions().addFolder(f); }}>
-              <span className="text-[12px]">{folderName(f)}</span>
-              <span className="w-full truncate font-mono text-[10px] text-muted-foreground">{f}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-    </div>
   );
 }
 
@@ -463,7 +356,6 @@ function useTreeSearch() {
   const projects = useRuntime((s) => s.projects);
   const [query, setQuery] = useState('');
   const [inMessages, setInMessages] = useState(false);
-  const [favourites, setFavourites] = useState(false);
   const [hits, setHits] = useState<Set<string> | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const parsed = useMemo(() => parseTreeQuery(query), [query]);
@@ -510,64 +402,57 @@ function useTreeSearch() {
       clearTimeout(timer);
     };
   }, [q, inMessages, searchable]);
-  const filter = q || parsed.tags.length || favourites ? (_folder: string, c: ChatItem) => chatMatches(c, parsed, favourites, !!hits?.has(c.id)) : null;
+  const filter: ChatFilter = q || parsed.tags.length ? (_folder: string, c: ChatItem) => chatMatches(c, parsed, !!hits?.has(c.id)) : null;
   const total = Object.values(folders).reduce((n, f) => n + chatItems(f).length, 0);
   const matched = filter ? Object.entries(folders).reduce((n, [f, c]) => n + chatItems(c).filter((x) => filter(f, x)).length, 0) : total;
-  return { query, setQuery, inMessages, setInMessages, favourites, setFavourites, filter, progress, total, matched, capped: inMessages && searchable.length > MESSAGE_SEARCH_CAP };
+  return { query, setQuery, inMessages, setInMessages, filter, progress, total, matched, capped: inMessages && searchable.length > MESSAGE_SEARCH_CAP };
+}
+
+/** A starred chat in the Starred section; its folder's runtime decides what the row allows. */
+function StarredRow({ folder, item }: { folder: string; item: ChatItem }) {
+  const running = useProject(folder)?.state === 'running';
+  return <ChatRow folder={folder} item={item} running={running} withFolder />;
+}
+
+/**
+ * Starred: the starred chats of every folder, in sidebar order, each naming its folder (1.1 M1).
+ * The same chats stay listed in their folders. Hidden when nothing (or nothing that matches the
+ * search) is starred.
+ */
+function Starred({ folders, filter }: { folders: string[]; filter: ChatFilter }) {
+  const byFolder = useConversations((s) => s.folders);
+  const [open, setOpen] = useState(true);
+  const rows = useMemo(
+    () => folders.flatMap((f) => (byFolder[f] ? chatItems(byFolder[f]!) : []).filter((c) => c.favourite && (!filter || filter(f, c))).map((c) => ({ folder: f, item: c }))),
+    [folders, byFolder, filter],
+  );
+  if (!rows.length) return null;
+  return (
+    <section aria-label="Starred" className="flex flex-col">
+      <button className="flex items-center gap-1 rounded-md px-1 py-1 text-left hover:bg-accent/60" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />}
+        <Star className="size-3.5 shrink-0 fill-warning text-warning" />
+        <span className="text-[13px] font-semibold">Starred</span>
+        <span className="text-[11px] text-muted-foreground">{rows.length}</span>
+      </button>
+      {open ? (
+        <div className="flex flex-col gap-0.5" role="list" aria-label="Starred chats">
+          {rows.map((r) => (
+            <div role="listitem" key={`${r.folder}\n${r.item.id}`}>
+              <StarredRow folder={r.folder} item={r.item} />
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
 }
 
 export function ProjectTree() {
   const { folders, collapsed } = useSettings((s) => s.settings.workspace);
   const search = useTreeSearch();
-  const removeMany = useConversations((s) => s.removeMany);
-  const [chosen, setChosen] = useState<Map<string, string> | null>(null);
-  const selection: Selection | null = chosen
-    ? {
-        ids: chosen,
-        toggle: (folder, id) =>
-          setChosen((m) => {
-            const next = new Map(m ?? []);
-            if (next.has(id)) next.delete(id);
-            else next.set(id, folder);
-            return next;
-          }),
-      }
-    : null;
-  const deleteChosen = async () => {
-    if (!chosen?.size) return;
-    const n = chosen.size;
-    const ok = await confirmAction({
-      title: `Delete ${n} ${n === 1 ? 'chat' : 'chats'}?`,
-      body: `The selected ${n === 1 ? 'chat and its history are' : `${n} chats and their history are`} deleted. Chats with a running turn are skipped. This cannot be undone.`,
-      confirmLabel: 'Delete',
-      destructive: true,
-    });
-    if (!ok) return;
-    const byFolder = new Map<string, string[]>();
-    for (const [id, f] of chosen) byFolder.set(f, [...(byFolder.get(f) ?? []), id]);
-    let deleted = 0;
-    const left: string[] = [];
-    const titles = new Map<string, string>();
-    for (const [f, ids] of byFolder) {
-      const fc = useConversations.getState().folders[f];
-      for (const c of fc ? chatItems(fc) : []) if (ids.includes(c.id)) titles.set(c.id, c.title || 'Untitled chat');
-    }
-    const names = (ids: string[]) => ids.map((id) => titles.get(id) ?? 'Untitled chat');
-    for (const [f, ids] of byFolder) {
-      const r = await removeMany(f, ids);
-      deleted += r.deleted;
-      left.push(...names([...r.skipped, ...r.failed]));
-    }
-    setChosen(null);
-    useToasts.getState().push(
-      left.length
-        ? { level: 'warning', title: `Deleted ${deleted} ${deleted === 1 ? 'chat' : 'chats'}`, body: `Not deleted (a turn runs or the runtime refused): ${left.join(', ')}` }
-        : { level: 'success', title: `Deleted ${deleted} ${deleted === 1 ? 'chat' : 'chats'}` },
-    );
-  };
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <AddFolder />
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-1">
           <div className="relative flex-1">
@@ -578,26 +463,7 @@ export function ProjectTree() {
             title="Also search the text of the messages (folders whose runtime runs; the 200 most recent chats)" onClick={() => search.setInMessages(!search.inMessages)}>
             <TextSearch />
           </Button>
-          <Button size="icon-sm" variant={search.favourites ? 'secondary' : 'ghost'} aria-pressed={search.favourites} aria-label="Only favourites" title="Show only favourite chats"
-            onClick={() => search.setFavourites(!search.favourites)}>
-            <Star className={cn(search.favourites && 'fill-warning text-warning')} />
-          </Button>
-          <Button size="icon-sm" variant={chosen ? 'secondary' : 'ghost'} aria-pressed={!!chosen} aria-label="Select chats" title="Select several chats to delete them"
-            onClick={() => setChosen(chosen ? null : new Map())}>
-            <ListChecks />
-          </Button>
         </div>
-        {chosen ? (
-          <div className="flex items-center gap-1 px-1 text-[11px]" role="group" aria-label="Selected chats">
-            <span className="flex-1 text-muted-foreground">{chosen.size} selected</span>
-            <Button size="sm" variant="destructive" className="h-6 px-2 text-[11px]" disabled={!chosen.size} onClick={() => void deleteChosen()}>
-              <Trash2 /> Delete {chosen.size} {chosen.size === 1 ? 'chat' : 'chats'}
-            </Button>
-            <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" onClick={() => setChosen(null)}>
-              Cancel
-            </Button>
-          </div>
-        ) : null}
         {search.filter ? (
           <div className="px-1 text-[11px] text-muted-foreground" role="status">
             {search.inMessages && search.progress && search.progress.done < search.progress.total
@@ -608,8 +474,9 @@ export function ProjectTree() {
         ) : null}
       </div>
       <nav aria-label="Folders" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+        <Starred folders={folders} filter={search.filter} />
         {folders.map((f) => (
-          <FolderNode key={f} folder={f} collapsed={collapsed.includes(f)} filter={search.filter} selection={selection} />
+          <FolderNode key={f} folder={f} collapsed={collapsed.includes(f)} filter={search.filter} />
         ))}
       </nav>
     </div>

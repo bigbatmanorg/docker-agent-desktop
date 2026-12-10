@@ -15,8 +15,6 @@ export interface StartupState {
   recentFolders: string[];
   tag: string | null;
   agents: AgentSummary[];
-  /** Provider setup opened from the gear button while running. */
-  setupOpen: boolean;
   savedKeys: Set<string>;
   set(partial: Partial<StartupState>): void;
 }
@@ -31,7 +29,6 @@ export const useStartup = create<StartupState>((set) => ({
   recentFolders: [],
   tag: null,
   agents: [],
-  setupOpen: false,
   savedKeys: new Set(),
   set: (partial) => set(partial),
 }));

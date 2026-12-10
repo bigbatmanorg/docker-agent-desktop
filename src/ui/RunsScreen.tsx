@@ -93,7 +93,7 @@ export function RunsScreen() {
 
   const open = (folder: string, r: ManagedRun) => {
     useConversations.getState().select({ folder, sessionId: r.sessionId });
-    useAgents.getState().setView('chats');
+    useAgents.getState().setView('chat');
   };
   const stop = async (folder: string, r: ManagedRun) => {
     setBusy(r.id);

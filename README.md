@@ -59,7 +59,9 @@ command again on either system.
    pick a default model, **Save**. The key is stored only in `~/.docker-agent-desktop/.env` (0600).
    If you already use the `docker-agent` CLI, you can instead switch on **Use the Docker Agent CLI
    configuration** in Settings; the app reads it and never writes it.
-2. **Add folder…** and start a chat with **+**. Agents ask before changing files or running commands.
+2. **New chat**: choose the folder (or add one with **Choose a folder…**), the agent and the model, and
+   type the first message. Agents ask before changing files or running commands. Star a chat to list it
+   under **Starred**; Agents, Settings, Runs and About are the buttons at the bottom of the left panel.
 3. A folder with its own `docker-agent.yaml` (`.yml`, `.hcl`) runs that configuration in place, after
    you trust it; Docker Agent asks again when the file changes. Otherwise the bundled agents are used.
 

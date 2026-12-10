@@ -81,6 +81,8 @@ export interface Settings {
    * The background service reads `check` from this file too (bridge/update.go).
    */
   updates: { check: boolean; skip: string | null };
+  /** The folder and agent of the last chat started from the New chat page (1.1 M2); preselected next time. */
+  newChat: NewChatChoice;
   [unknown: string]: unknown;
 }
 
@@ -101,7 +103,16 @@ export const DEFAULT_SETTINGS: Settings = {
   execution: { managed: false },
   cliConfig: false,
   updates: { check: true, skip: null },
+  newChat: { folder: null, agent: null },
 };
+
+export interface NewChatChoice { folder: string | null; agent: string | null }
+
+export function parseNewChat(v: unknown): NewChatChoice {
+  const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  const str = (x: unknown) => (typeof x === 'string' && x ? x : null);
+  return { folder: str(o.folder), agent: str(o.agent) };
+}
 
 function parseUpdates(v: unknown): Settings['updates'] {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -146,6 +157,7 @@ export function parseSettings(text: string | null): Settings {
     execution: { managed: !!(raw.execution && typeof raw.execution === 'object' && (raw.execution as { managed?: unknown }).managed === true) },
     cliConfig: raw.cliConfig === true,
     updates: parseUpdates(raw.updates),
+    newChat: parseNewChat(raw.newChat),
   };
 }
 

@@ -95,9 +95,13 @@ interface ConversationsStore {
   clear(id: string): Promise<string | null>;
   /** Stores a user message without running it (POST /messages); the next run sees it. */
   appendMessage(id: string, text: string): Promise<boolean>;
-  /** Deletes several chats of one folder at once; chats with a running turn are skipped and returned. */
-  removeMany(folder: string, ids: string[]): Promise<{ deleted: number; skipped: string[]; failed: string[] }>;
-  /** Favourite and tags: Docker Agent's own data in chats.json. */
+  /**
+   * The New chat page's Send (1.1 M2): creates the chat, remembers the folder and agent for the next
+   * New chat, then sends the first message on it. Returns the new chat, or the reason it could not
+   * be created (nothing was created then, and the page keeps the text).
+   */
+  startChat(folder: string, agent: string, model: string | null | undefined, text: string, parts: MessagePart[]): Promise<{ id: string } | { error: string }>;
+  /** Starred ("favourite" in chats.json) and tags: Docker Agent's own data in chats.json. */
   setFavourite(id: string, on: boolean): Promise<void>;
   setTags(id: string, tags: string[]): Promise<void>;
   /** Busy actions of the chat header (title), per chat. */
@@ -425,32 +429,18 @@ export const useConversations = create<ConversationsStore>((set, get) => {
         return false;
       }
     },
-    async removeMany(folder, ids) {
-      const running = ids.filter((i) => get().open[i]?.turn?.active);
-      const go = ids.filter((i) => !running.includes(i));
-      if (!go.length) return { deleted: 0, skipped: running, failed: [] };
-      try {
-        const r = await apiOf(folder).batchDelete(go);
-        const failed = r.failed_ids ?? [];
-        const gone = go.filter((i) => !failed.includes(i));
-        await updateChats(projectDir(folder), (c) => {
-          const next = { ...c };
-          for (const i of gone) delete next[i];
-          return next;
-        });
-        const open = { ...get().open };
-        for (const i of gone) {
-          open[i]?.turn?.dispose();
-          delete open[i];
-        }
-        set({ open, selected: gone.includes(get().selected?.sessionId ?? '') ? null : get().selected });
-        await log(`chat: deleted ${gone.length} chats${running.length ? `, skipped ${running.length} with a running turn` : ''}${failed.length ? `, ${failed.length} failed` : ''}`);
-        await get().refreshSessions(folder);
-        return { deleted: gone.length, skipped: running, failed };
-      } catch (e) {
-        patchFolder(folder, { sessionsError: errText(e) });
-        return { deleted: 0, skipped: running, failed: go };
+    async startChat(folder, agent, model, text, parts) {
+      const id = await get().createSession(folder, agent, model);
+      if (!id) {
+        // Shown on the New chat page, not in the sidebar.
+        const error = get().createError ?? 'The chat could not be created.';
+        set({ createError: null });
+        return { error };
       }
+      await useSettings.getState().update({ newChat: { folder, agent } }).catch((e) => log(`settings: could not record the new chat choice: ${errText(e)}`));
+      // The turn runs in the chat, which is shown now; a failed send shows its error there.
+      void get().send(id, text, { mode: 'run', parts });
+      return { id };
     },
     async setFavourite(id, on) {
       const folder = folderOf(id);

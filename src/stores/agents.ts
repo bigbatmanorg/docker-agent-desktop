@@ -5,6 +5,19 @@ import type { NativeAlias, NativeSelection, SourceOrigin } from '../runtime/nati
 import { create } from 'zustand';
 import type { ProjectAgentsChoice } from '../runtime/agent-files.ts';
 
+/** The main panel's views (1.1 M1). */
+export type MainView = 'new-chat' | 'chat' | 'agents' | 'settings' | 'runs' | 'about';
+export type Page = 'agents' | 'settings' | 'runs' | 'about';
+
+/**
+ * A bottom-row button: opens its page, or when that page is shown already goes back to the open
+ * chat (or the New chat page when no chat is open).
+ */
+export function togglePage(current: MainView, page: Page, hasChat: boolean): MainView {
+  if (current !== page) return page;
+  return hasChat ? 'chat' : 'new-chat';
+}
+
 export interface AgentControl {
   home: string;
   folder: string;
@@ -31,7 +44,10 @@ export interface AgentControl {
 export interface ProjectAgents { names: string[]; choice: ProjectAgentsChoice | null }
 
 interface AgentsStore {
-  view: 'chats' | 'agents' | 'runs';
+  /** What the main panel shows (1.1 M1): a chat, the New chat page or one of the pages. */
+  view: MainView;
+  /** The folder "New chat here" asked for; the New chat page preselects it once. */
+  newChatFolder: string | null;
   selected: string | null;
   /** The folder the Agents screen shows. */
   folder: string | null;
@@ -47,13 +63,16 @@ interface AgentsStore {
    * every running runtime of the window; asks first while a turn runs (set by main.tsx).
    */
   setInstructions: ((on: boolean) => Promise<'done' | 'cancelled'>) | null;
-  setView(view: 'chats' | 'agents' | 'runs'): void;
+  setView(view: MainView): void;
+  /** Opens the New chat page, with a folder chosen ("New chat here") or the remembered one. */
+  showNewChat(folder?: string | null): void;
   select(name: string | null): void;
   setFolder(folder: string | null): void;
 }
 
 export const useAgents = create<AgentsStore>((set) => ({
-  view: 'chats',
+  view: 'chat',
+  newChatFolder: null,
   selected: null,
   folder: null,
   controls: {},
@@ -62,6 +81,7 @@ export const useAgents = create<AgentsStore>((set) => ({
   app: null,
   setInstructions: null,
   setView: (view) => set({ view }),
+  showNewChat: (folder = null) => set({ view: 'new-chat', newChatFolder: folder }),
   select: (selected) => set({ selected }),
   setFolder: (folder) => set({ folder, selected: null }),
 }));

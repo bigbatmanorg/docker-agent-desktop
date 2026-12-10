@@ -45,7 +45,7 @@ import { memoryDbPath } from './runtime/engine-config.ts';
 import { useStartup } from './stores/startup.ts';
 import { anyTurnRunning, useConversations } from './stores/conversations.ts';
 import { AppErrorBoundary } from './ui/ErrorBoundary.tsx';
-import { collect, diagnosticsFor } from './ui/AboutDialog.tsx';
+import { collect, diagnosticsFor } from './ui/AboutPage.tsx';
 import { copyText } from './platform/clipboard.ts';
 import { apiFor, useRuntime } from './stores/runtime.ts';
 import { ChatScreen } from './ui/chat/ChatScreen.tsx';
@@ -258,7 +258,7 @@ async function enterRunning(focus: string | null): Promise<void> {
   const first = focus ?? folders.find((f) => !workspace().collapsed.includes(f)) ?? folders[0] ?? null;
   useRuntime.getState().setFolder(first);
   if (first && !useAgents.getState().folder) useAgents.getState().setFolder(first);
-  ui().set({ phase: 'running', tag: provisioned!.tag, progress: null, setupOpen: false });
+  ui().set({ phase: 'running', tag: provisioned!.tag, progress: null });
   useRuns.setState({ actions: { saveExecution, stopService: stopFolderService } });
   // The run ledgers of the background services: the Runs button counts open runs, and the
   // restart guard asks before stopping them (the Runs view reads them more often while shown).
@@ -790,13 +790,18 @@ async function stopAll(): Promise<void> {
   await Promise.all([...runtimes.values()].map((rt) => rt.stop().catch(async (e) => log(`shutdown: stopping ${rt.folder} failed: ${errText(e)}`))));
 }
 
-async function openSetup(): Promise<void> {
+/** The Settings page; the saved key names are read first (the providers form shows them). */
+async function openSettings(): Promise<void> {
   if (!provisioned) return;
-  ui().set({ setupOpen: true, savedKeys: await savedKeyNames(provisioned.home) });
+  ui().set({ savedKeys: await savedKeyNames(provisioned.home) });
+  useAgents.getState().setView('settings');
 }
 
-/** Adds a folder to the window: the list in settings, its runtime object, and starts it. */
-async function addFolder(path: string | null): Promise<void> {
+/**
+ * Adds a folder to the window: the list in settings, its runtime object, and starts it (without
+ * waiting for the start). Returns the folder added, or null.
+ */
+async function addFolder(path: string | null): Promise<string | null> {
   let picked = path;
   if (!picked) {
     try {
@@ -804,28 +809,29 @@ async function addFolder(path: string | null): Promise<void> {
     } catch (e) {
       await log(`folder: dialog failed ${errText(e)}`);
       useToasts.getState().push({ level: 'error', title: 'The folder dialog failed', body: errText(e) });
-      return;
+      return null;
     }
     await log(`folder: dialog returned ${picked ?? '(cancelled)'}`);
-    if (!picked) return;
+    if (!picked) return null;
   }
   const { folder, problem } = await checkFolder(picked);
   if (!folder) {
     if (ui().phase === 'running') useToasts.getState().push({ level: 'error', title: 'Cannot add this folder', body: problem ?? picked });
     else ui().set({ folderProblem: problem });
-    return;
+    return null;
   }
   await log(`folder: added ${folder}`);
   await saveWorkspace((w) => addWorkspaceFolder(w, folder), folder);
   if (ui().phase !== 'running') {
     ui().set({ folder });
     await provision(folder);
-    return;
+    return folder;
   }
   await runtimeFor(folder);
   void useConversations.getState().refreshSessions(folder);
   useRuntime.getState().setFolder(folder);
-  await ensureStarted(folder);
+  void ensureStarted(folder);
+  return folder;
 }
 
 /** The effects behind expanding, collapsing and removing a folder (src/runtime/folder-ops.ts). */
@@ -886,7 +892,7 @@ const actions: WorkspaceActions = {
     }
   },
   async openChat(folder, sessionId) {
-    useAgents.getState().setView('chats');
+    useAgents.getState().setView('chat');
     useRuntime.getState().setFolder(folder);
     useConversations.getState().select({ folder, sessionId });
     await ensureStarted(folder);
@@ -1044,9 +1050,6 @@ async function main(): Promise<void> {
   if ((await getEnv('DOCKER_AGENT_DESKTOP_PERF')) === '1') startPerfProbe((line) => void log(line));
 
   const setupProps = {
-    onReloadAgents: () => { const f = useRuntime.getState().folder; if (f) void reloadAgents(f); },
-    onOpenSetup: () => void openSetup(),
-    onCloseSetup: () => ui().set({ setupOpen: false }),
     onSaveProviders: saveProviders,
     onSaveSearchUrl: setSearchUrl,
     cliConfig: cliConfigProps,
@@ -1060,7 +1063,7 @@ async function main(): Promise<void> {
     return (
       <>
         {phase === 'running' ? (
-          <ChatScreen {...setupProps} />
+          <ChatScreen {...setupProps} onOpenSettings={() => void openSettings()} />
         ) : (
           <StartupScreen
             version={window.NL_APPVERSION}

@@ -3,8 +3,11 @@
 import { create } from 'zustand';
 
 export interface WorkspaceActions {
-  /** Adds a folder (null: choose it in the folder dialog), expands it and starts its runtime. */
-  addFolder(path: string | null): Promise<void>;
+  /**
+   * Adds a folder (null: choose it in the folder dialog), expands it and starts its runtime.
+   * Returns the folder added (null: cancelled or refused, with a message).
+   */
+  addFolder(path: string | null): Promise<string | null>;
   /** Starts the folder's runtime if it is not running (expanding a folder, opening a chat). */
   ensureStarted(folder: string): Promise<void>;
   setCollapsed(folder: string, collapsed: boolean): Promise<void>;
@@ -21,7 +24,7 @@ export interface WorkspaceActions {
 
 const noop = async () => {};
 export const useWorkspace = create<{ actions: WorkspaceActions }>(() => ({
-  actions: { addFolder: noop, ensureStarted: noop, setCollapsed: noop, remove: noop, reloadAgents: noop, openInNewWindow: noop, reveal: noop, openChat: noop, showAgents: noop },
+  actions: { addFolder: async () => null, ensureStarted: noop, setCollapsed: noop, remove: noop, reloadAgents: noop, openInNewWindow: noop, reveal: noop, openChat: noop, showAgents: noop },
 }));
 
 export const workspaceActions = () => useWorkspace.getState().actions;

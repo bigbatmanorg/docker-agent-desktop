@@ -29,7 +29,7 @@ import { useRuntime } from '../src/stores/runtime.ts';
 import { DEFAULT_SETTINGS, parseSettings, useSettings, type Settings } from '../src/stores/settings.ts';
 import { useWorkspace, type WorkspaceActions } from '../src/stores/workspace.ts';
 import { AgentModelMenu, ModelMenu } from '../src/ui/chat/ChatMenus.tsx';
-import { ProjectTree } from '../src/ui/chat/ProjectTree.tsx';
+import { NewChatPage } from '../src/ui/chat/NewChatPage.tsx';
 
 const P = {
   providers: [
@@ -141,15 +141,16 @@ describe("an agent's model", () => {
     fireEvent.click(await screen.findByText('Use for assistant by default'));
     await waitFor(() => expect(useSettings.getState().settings.agentModels).toEqual({ assistant: 'anthropic/claude-x' }));
   });
-  test('the "+" picker shows each agent\'s model and creates the chat on it', async () => {
+  test('the New chat page shows each agent\'s model and creates the chat on it', async () => {
     useSettings.setState({ settings: { ...useSettings.getState().settings, agentModels: { team: 'anthropic/claude-x' } } });
-    const create = vi.fn(async () => 'n');
-    useConversations.setState({ createSession: create });
-    render(<ProjectTree />);
-    fireEvent.click(screen.getByLabelText('New chat in f'));
+    const startChat = vi.fn(async () => ({ id: 'n' }));
+    useConversations.setState({ startChat });
+    render(<NewChatPage />);
     expect(screen.getByLabelText('Model of team').textContent).toBe('anthropic · claude-x');
     expect(screen.getByLabelText('Model of assistant').textContent).toBe('Default (brain)');
     fireEvent.click(screen.getByText('agent team'));
-    expect(create).toHaveBeenCalledWith(F, 'team', undefined);
+    fireEvent.change(screen.getByLabelText('First message'), { target: { value: 'go' } });
+    fireEvent.click(screen.getByLabelText('Send'));
+    await waitFor(() => expect(startChat).toHaveBeenCalledWith(F, 'team', undefined, 'go', []));
   });
 });

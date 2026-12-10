@@ -8,6 +8,30 @@ Third pass, 2026-12-10: clean-up and the final checks on three machines with a r
 
 Status words: **Verified** (ran, result seen), **Not run**, **Partial**, **Not applicable**.
 
+## 1.1 (2026-12-10, `docs/PLAN-1.1.md`)
+
+### M1 left panel and pages, M2 New chat page
+
+Left panel: **New chat**, search (message-text toggle, `#tag`), **Starred** (starred chats of every
+folder, each with its folder name; hidden when none), the folders (no "+", the "…" menu has "New
+chat here"), the update notice, and a bottom row with Agents, Settings, Runs (count badge) and About.
+Settings and About are pages now; "Logs and doctor", "Files and changes" and confirmations stay
+dialogs. The select mode, bulk delete, `removeMany` and the favourites filter were removed (their
+tests went with them; new tests cover Starred). The New chat page replaces the "+" menu and the empty
+state: folder (window folders, recent folders, "Choose a folder…"), agent, model, first message;
+the chat is created on Send and `settings.newChat` remembers the folder and agent.
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit` | Verified, 0 errors |
+| Unit tests (`npx vitest run`) | Verified: 886 passed, 110 skipped (integration, no built helper in this run), 0 failed |
+| New tests: `test/new-chat.test.tsx` (preselection, `startChat` creates one chat and sends, failed create keeps the text, recent folder added from the page, runtime starting disables Send, failed runtime offers Restart, page buttons and back to the open chat); Starred tests in `test/chat-actions.test.tsx`; New chat page versions of the old "+" tests in `components`, `model-menu`, `agent-models` | Verified |
+| GUI check: built package installed into a private HOME on a private Xvfb display, mock model, driven through AT-SPI (`.work/drive`), 14 screenshots read | Verified: New chat page at start; team picked, first message sent, the chat opened with the reply, `settings.json` got `newChat`; New chat again preselected `team`; star → Starred with folder name, chat still in its folder; search with no match and with a match; Agents, Settings, Runs and About pages; About pressed again → back to the open chat; recent folder `proj2` added from the page (runtime started, folder chosen); "New chat here" from a folder's menu chose that folder |
+| GUI findings fixed (each with a test that failed before the fix) | The open chat's row stayed highlighted behind a page or the New chat page; the New chat button was not marked when the page showed because no chat was open |
+
+Not checked in the window: "Choose a folder…" (native dialog; unit test only), a failed chat
+creation (unit tests only), dark theme.
+
 ## Frameless window (2026-12-10)
 
 The system title bar is gone (`borderless` in `neutralino.config.json`). The app draws its own bar

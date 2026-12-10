@@ -12,6 +12,7 @@ import { ChooseAgent } from '../src/ui/chat/AgentPicker.tsx';
 import { ApprovalPanel } from '../src/ui/chat/ApprovalPanel.tsx';
 import { Composer } from '../src/ui/chat/Composer.tsx';
 import { ProjectTree } from '../src/ui/chat/ProjectTree.tsx';
+import { NewChatPage } from '../src/ui/chat/NewChatPage.tsx';
 import { useWorkspace, type WorkspaceActions } from '../src/stores/workspace.ts';
 import { ConfirmHost } from '../src/ui/kit/confirm.tsx';
 
@@ -250,7 +251,7 @@ describe('ProjectTree: folders', () => {
     expect(screen.queryByText('Write docs')).toBeNull();
     expect(screen.getByRole('status').textContent).toBe('2 of 3 chats');
   });
-  test('the folder menu has Agents, Reload agents, Reveal, Open in new window and Remove', () => {
+  test('the folder menu has New chat here, Agents, Reload agents, Reveal, Open in new window and Remove', async () => {
     treeSetup();
     render(<ProjectTree />);
     fireEvent.click(screen.getByLabelText('Folder menu f'));
@@ -258,6 +259,10 @@ describe('ProjectTree: folders', () => {
     expect(acts.remove).toHaveBeenCalledWith(F);
     fireEvent.click(screen.getByLabelText('Folder menu f'));
     for (const t of ['Agents', 'Reload agents', 'Reveal folder', 'Open in new window']) expect(screen.getByText(t)).toBeTruthy();
+    fireEvent.click(screen.getByText('New chat here'));
+    const { useAgents } = await import('../src/stores/agents.ts');
+    expect(useAgents.getState()).toMatchObject({ view: 'new-chat', newChatFolder: F });
+    expect(screen.queryByLabelText(/^New chat in/)).toBeNull(); // no "+" on folder headers any more
   });
 });
 
@@ -271,23 +276,29 @@ describe('agent picker', () => {
     ]);
     useSettings.setState({ settings: { ...useSettings.getState().settings, defaultAgent: 'assistant' } });
   });
-  test('"+" on a folder lists the default agent first and creates a chat there with the chosen one', () => {
-    render(<ProjectTree />);
-    fireEvent.click(screen.getByLabelText('New chat in f'));
+  test('the New chat page lists the default agent first, preselects it and creates the chat with the chosen one', async () => {
+    const startChat = vi.fn(async () => ({ id: 'new' }));
+    useConversations.setState({ startChat });
+    render(<NewChatPage />);
     expect(acts.ensureStarted).toHaveBeenCalledWith(F);
-    const group = screen.getByRole('group', { name: 'Choose the agent for the new chat in f' });
-    const names = [...group.querySelectorAll('button')].map((b) => b.textContent ?? '').filter((t) => !t.startsWith('Model:'));
+    const group = screen.getByRole('group', { name: 'Agents of this folder' });
+    const names = [...group.querySelectorAll('button')].map((b) => b.textContent ?? '');
     expect(names[0]).toMatch(/^assistant/);
     expect(names[0]).toMatch(/default/);
+    expect(screen.getByRole('button', { name: /^assistant/ }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByText('mine'));
-    expect(s.createSession).toHaveBeenCalledWith(F, 'mine', undefined);
-    expect(screen.queryByText('Choose the agent for the new chat')).toBeNull();
+    expect(screen.getByRole('button', { name: /^mine/ }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.change(screen.getByLabelText('First message'), { target: { value: 'hello' } });
+    fireEvent.click(screen.getByLabelText('Send'));
+    await waitFor(() => expect(startChat).toHaveBeenCalledWith(F, 'mine', undefined, 'hello', []));
   });
-  test('"+" says the runtime is starting while the folder has no agents', () => {
+  test('the New chat page says the runtime is starting while the folder has no agents, and Send waits', () => {
     setAgents([]);
-    render(<ProjectTree />);
-    fireEvent.click(screen.getByLabelText('New chat in f'));
+    useRuntime.getState().setProject(F, { state: 'starting' });
+    render(<NewChatPage />);
     expect(screen.getByText('Starting the runtime of this folder…')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('First message'), { target: { value: 'hello' } });
+    expect((screen.getByLabelText('Send') as HTMLButtonElement).disabled).toBe(true);
   });
   test('a chat whose agent is gone says so and records the choice', async () => {
     setFolderChats({ chats: { s1: { agent: 'deleted-agent', model: null } } });

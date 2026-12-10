@@ -27,7 +27,7 @@ import { useConversations, type ConversationEntry } from '../src/stores/conversa
 import { useRuntime } from '../src/stores/runtime.ts';
 import { DEFAULT_SETTINGS, useSettings } from '../src/stores/settings.ts';
 import { ModelMenu } from '../src/ui/chat/ChatMenus.tsx';
-import { ProjectTree } from '../src/ui/chat/ProjectTree.tsx';
+import { NewChatPage } from '../src/ui/chat/NewChatPage.tsx';
 import { useWorkspace, type WorkspaceActions } from '../src/stores/workspace.ts';
 
 const F = '/f';
@@ -109,20 +109,21 @@ describe('model menu with a custom endpoint', () => {
   });
 });
 
-describe('"+" new chat picker', () => {
+describe('New chat page model', () => {
   test('a new chat can start on a listed model', async () => {
-    const create = vi.fn(async () => 'new1');
-    useConversations.setState({ createSession: create });
+    const startChat = vi.fn(async () => ({ id: 'new1' }));
+    useConversations.setState({ startChat });
     useWorkspace.setState({ actions: { ensureStarted: vi.fn(async () => {}) } as unknown as WorkspaceActions });
     useSettings.setState({ settings: { ...DEFAULT_SETTINGS, providers: [{ id: 'endpoint', kind: 'custom', label: 'Local', baseUrl: 'http://h/v1', keyVar: null }], defaultModel: 'endpoint/brain', workspace: { folders: [F], collapsed: [] } } });
-    render(<ProjectTree />);
-    fireEvent.click(screen.getByLabelText('New chat in f'));
-    expect(screen.getByLabelText('Model for the new chat').textContent).toContain("each agent's own");
+    render(<NewChatPage />);
+    expect(screen.getByLabelText('Model for the new chat').textContent).toContain("Each agent's own");
     fireEvent.click(screen.getByLabelText('Model for the new chat'));
     fireEvent.click(await screen.findByText('endpoint/evilbrain'));
     expect(screen.getByLabelText('Model for the new chat').textContent).toContain('evilbrain');
     fireEvent.click(screen.getByText('agent a'));
-    expect(create).toHaveBeenCalledWith(F, 'a', 'endpoint/evilbrain');
+    fireEvent.change(screen.getByLabelText('First message'), { target: { value: 'go' } });
+    fireEvent.click(screen.getByLabelText('Send'));
+    await waitFor(() => expect(startChat).toHaveBeenCalledWith(F, 'a', 'endpoint/evilbrain', 'go', []));
   });
 });
 

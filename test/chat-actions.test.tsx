@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // Roadmap 0.5 milestone 7: chat actions — store actions with a fake runtime API, the sidebar search
-// with favourites and #tags, and the buttons of the header, the user message, the composer and
+// with #tags and the Starred section (1.1 M1), and the buttons of the header, the user message, the composer and
 // the sidebar with the store actions replaced by spies.
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const chatsOnDisk: { value: Record<string, unknown> } = { value: {} };
@@ -42,7 +42,6 @@ import { chatMatches, parseTreeQuery, ProjectTree, type ChatItem } from '../src/
 import { Composer } from '../src/ui/chat/Composer.tsx';
 import { ConversationView } from '../src/ui/chat/ConversationView.tsx';
 import { TimelineRow } from '../src/ui/chat/TimelineItems.tsx';
-import { ConfirmHost } from '../src/ui/kit/confirm.tsx';
 import { TooltipProvider } from '../src/ui/kit/menu.tsx';
 import type { ReactNode } from 'react';
 
@@ -58,16 +57,11 @@ const running = (id = 's1') => ({ active: true, state: { status: 'running', item
 const userMsg = (text: string, id = 'u1') => ({ kind: 'user', id, sessionId: 's1', text, parts: undefined, userOrdinal: 0, messageId: null, time: null }) as never;
 
 function fakeApi() {
-  const calls: { addMessage: unknown[]; batchDelete: string[][]; getSession: number } = { addMessage: [], batchDelete: [], getSession: 0 };
+  const calls: { addMessage: unknown[]; getSession: number } = { addMessage: [], getSession: 0 };
   const api = {
     async addMessage(id: string, m: unknown) {
       calls.addMessage.push([id, m]);
       return {};
-    },
-    async batchDelete(ids: string[]) {
-      calls.batchDelete.push(ids);
-      const failed = ids.filter((i) => i === 'refused');
-      return { deleted_count: ids.length - failed.length, failed_count: failed.length, failed_ids: failed };
     },
     async getSession(id: string) {
       calls.getSession++;
@@ -103,17 +97,15 @@ describe('tags and the sidebar search', () => {
     expect(parseTagInput('#bug, ui  later,#bug')).toEqual(['bug', 'ui', 'later']);
     expect(cleanTags(Array.from({ length: 30 }, (_, i) => `t${i}`))).toHaveLength(20);
   });
-  test('#words filter by tag, other words by title, the star by favourite', () => {
+  test('#words filter by tag, other words by title or message text', () => {
     const q = parseTreeQuery('  fix #Bug  #ui ');
     expect(q).toEqual({ text: 'fix', tags: ['bug', 'ui'] });
     const c: ChatItem = { id: '1', title: 'Fix the parser', date: null, agent: 'a', favourite: false, tags: ['bug', 'UI'] };
-    expect(chatMatches(c, q, false, false)).toBe(true);
-    expect(chatMatches(c, q, true, false)).toBe(false);
-    expect(chatMatches({ ...c, tags: ['bug'] }, q, false, false)).toBe(false);
-    expect(chatMatches({ ...c, title: 'Other' }, q, false, false)).toBe(false);
-    expect(chatMatches({ ...c, title: 'Other' }, q, false, true)).toBe(true); // message text matched
-    expect(chatMatches(c, parseTreeQuery('#'), false, false)).toBe(false); // a lone # is a word
-    expect(chatMatches({ ...c, favourite: true }, parseTreeQuery(''), true, false)).toBe(true);
+    expect(chatMatches(c, q, false)).toBe(true);
+    expect(chatMatches({ ...c, tags: ['bug'] }, q, false)).toBe(false);
+    expect(chatMatches({ ...c, title: 'Other' }, q, false)).toBe(false);
+    expect(chatMatches({ ...c, title: 'Other' }, q, true)).toBe(true); // message text matched
+    expect(chatMatches(c, parseTreeQuery('#'), false)).toBe(false); // a lone # is a word
   });
 });
 
@@ -129,18 +121,6 @@ describe('store actions', () => {
     expect(await useConversations.getState().appendMessage('s1', 'x')).toBe(false);
     expect(calls.addMessage).toHaveLength(1);
     expect(useConversations.getState().open.s1!.lastError).toMatch(/turn is running/);
-  });
-  test('removeMany deletes idle chats at once, skips chats with a running turn and reports refused ones', async () => {
-    const { api, calls } = fakeApi();
-    setup(api, { s1: entry(), s2: entry({ sessionId: 's2', turn: running('s2') }) });
-    chatsOnDisk.value = { s1: { agent: 'a', model: null }, s2: { agent: 'a', model: null }, s3: { agent: 'a', model: null }, refused: { agent: 'a', model: null } };
-    const r = await useConversations.getState().removeMany(F, ['s1', 's2', 's3', 'refused']);
-    expect(calls.batchDelete).toEqual([['s1', 's3', 'refused']]);
-    expect(r).toEqual({ deleted: 2, skipped: ['s2'], failed: ['refused'] });
-    expect(Object.keys(chatsOnDisk.value).sort()).toEqual(['refused', 's2']);
-    expect(useConversations.getState().open.s1).toBeUndefined();
-    expect(useConversations.getState().open.s2).toBeDefined();
-    expect(useConversations.getState().selected).toBeNull();
   });
   test('clear makes a new chat with the same agent, model and permission mode', async () => {
     const { api } = fakeApi();
@@ -258,7 +238,8 @@ describe('buttons', () => {
   });
 });
 
-describe('sidebar: favourites, tags, several chats', () => {
+describe('sidebar: Starred, tags', () => {
+  const G = '/g';
   const sessions = [
     { id: 'a', title: 'Parser work', created_at: '2026-12-01T10:00:00Z', num_messages: 2 },
     { id: 'b', title: 'Release notes', created_at: '2026-12-02T10:00:00Z', num_messages: 2 },
@@ -269,52 +250,69 @@ describe('sidebar: favourites, tags, several chats', () => {
     useWorkspace.setState({ actions: { openChat: vi.fn(async () => {}), ensureStarted: vi.fn(async () => {}) } as unknown as WorkspaceActions });
     useSettings.setState({ settings: { ...DEFAULT_SETTINGS, workspace: { folders: [F], collapsed: [] } } });
     setup(null);
-    spy = {
-      setFavourite: vi.fn(async () => {}),
-      setTags: vi.fn(async () => {}),
-      removeMany: vi.fn(async () => ({ deleted: 1, skipped: ['c'], failed: [] })),
-    };
+    spy = { setFavourite: vi.fn(async () => {}), setTags: vi.fn(async () => {}) };
     useConversations.setState({
       ...spy,
       folders: { [F]: { sessions, sessionsError: null, changes: null, chats: { a: { agent: 'x', model: null, favourite: true, tags: ['bug'] }, b: { agent: 'x', model: null }, c: { agent: 'x', model: null } } } } as never,
     });
   });
+  const starred = () => screen.queryByRole('list', { name: 'Starred chats' });
 
-  test('a favourite is marked; the star toggles it; the star filter shows only favourites', () => {
+  test('a starred chat is listed under Starred with its folder name and stays in its folder; the star toggles it', () => {
     render(<ProjectTree />);
-    expect(screen.getAllByLabelText('favourite')).toHaveLength(1);
-    fireEvent.click(screen.getByLabelText('Add Release notes to favourites'));
+    expect(within(starred()!).getByText('Parser work')).toBeTruthy();
+    expect(within(starred()!).getByLabelText('in folder f')).toBeTruthy();
+    expect(within(starred()!).queryByText('Release notes')).toBeNull();
+    expect(within(screen.getByRole('list', { name: 'Chats in f' })).getByText('Parser work')).toBeTruthy();
+    expect(screen.getAllByLabelText('starred')).toHaveLength(2); // the same chat, twice
+    fireEvent.click(screen.getByLabelText('Star Release notes'));
     expect(spy.setFavourite).toHaveBeenCalledWith('b', true);
-    fireEvent.click(screen.getByLabelText('Remove Parser work from favourites'));
+    fireEvent.click(screen.getAllByLabelText('Unstar Parser work')[0]!);
     expect(spy.setFavourite).toHaveBeenCalledWith('a', false);
-    fireEvent.click(screen.getByLabelText('Only favourites'));
+    // No favourites filter and no select mode any more.
+    expect(screen.queryByLabelText('Only favourites')).toBeNull();
+    expect(screen.queryByLabelText('Select chats')).toBeNull();
+  });
+  test('Starred lists the starred chats of every folder and is hidden when nothing is starred', () => {
+    useSettings.setState({ settings: { ...DEFAULT_SETTINGS, workspace: { folders: [F, G], collapsed: [G] } } });
+    useConversations.setState({
+      folders: {
+        [F]: { sessions: [], sessionsError: null, changes: null, chats: { a: { agent: 'x', model: null, favourite: true, title: 'Parser work', updated: '2026-12-01T10:00:00Z' } } },
+        [G]: { sessions: [], sessionsError: null, changes: null, chats: { z: { agent: 'x', model: null, favourite: true, title: 'Other folder chat', updated: '2026-12-01T10:00:00Z' } } },
+      } as never,
+    });
+    const { unmount } = render(<ProjectTree />);
+    const rows = within(starred()!).getAllByRole('listitem').map((r) => r.textContent);
+    expect(rows[0]).toContain('Parser work');
+    expect(rows[0]).toContain('f ·');
+    expect(rows[1]).toContain('Other folder chat');
+    expect(rows[1]).toContain('g ·');
+    // The collapsed folder still lists its starred chat under Starred.
+    expect(screen.queryByRole('list', { name: 'Chats in g' })).toBeNull();
+    unmount();
+    useConversations.setState({ folders: { [F]: { sessions, sessionsError: null, changes: null, chats: {} } } as never });
+    render(<ProjectTree />);
+    expect(screen.queryByRole('region', { name: 'Starred' })).toBeNull();
+  });
+  test('the search filters Starred and the folders', () => {
+    render(<ProjectTree />);
+    fireEvent.change(screen.getByLabelText('Search chats'), { target: { value: 'release' } });
+    expect(starred()).toBeNull();
+    expect(screen.getByText('Release notes')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Search chats'), { target: { value: 'parser' } });
+    expect(within(starred()!).getByText('Parser work')).toBeTruthy();
     expect(screen.queryByText('Release notes')).toBeNull();
-    expect(screen.getByText('Parser work')).toBeTruthy();
   });
   test('tags: shown, edited, and searched with #tag', () => {
     render(<ProjectTree />);
-    expect(screen.getByLabelText('tags bug')).toBeTruthy();
+    expect(screen.getAllByLabelText('tags bug')).toHaveLength(2);
     fireEvent.click(screen.getByLabelText('Tags of Release notes'));
     fireEvent.change(screen.getByLabelText('Chat tags'), { target: { value: 'docs, #later' } });
     fireEvent.submit(screen.getByLabelText('Chat tags').closest('form')!);
     expect(spy.setTags).toHaveBeenCalledWith('b', ['docs', 'later']);
     fireEvent.change(screen.getByLabelText('Search chats'), { target: { value: '#BUG' } });
     expect(screen.queryByText('Release notes')).toBeNull();
-    expect(screen.getByText('Parser work')).toBeTruthy();
+    expect(screen.getAllByText('Parser work')).toHaveLength(2);
     expect(screen.getByRole('status').textContent).toBe('1 of 3 chats');
-  });
-  test('select several chats, one confirmation, and the skipped chats are named', async () => {
-    render(<><ProjectTree /><ConfirmHost /></>);
-    fireEvent.click(screen.getByLabelText('Select chats'));
-    fireEvent.click(screen.getByLabelText('Select Parser work'));
-    fireEvent.click(screen.getByLabelText('Select Busy chat'));
-    fireEvent.click(screen.getByRole('button', { name: /Delete 2 chats/ }));
-    await screen.findByText('Delete 2 chats?');
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Delete' })));
-    await waitFor(() => expect(spy.removeMany).toHaveBeenCalledWith(F, ['a', 'c']));
-    const { useToasts } = await import('../src/stores/toasts.ts');
-    await waitFor(() => expect(useToasts.getState().toasts.at(-1)).toMatchObject({ level: 'warning', title: 'Deleted 1 chat' }));
-    expect(useToasts.getState().toasts.at(-1)!.body).toContain('Busy chat');
-    expect(screen.queryByLabelText('Select Parser work')).toBeNull(); // selection mode ends
   });
 });
