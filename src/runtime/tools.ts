@@ -88,6 +88,8 @@ export function schemaParams(schema: Record<string, unknown> | undefined): Schem
 }
 
 export interface ToolsetGroup {
+  /** Its position in the member's toolsets list of the resolved file. */
+  index: number;
   type: string;
   /** Toolset name, or "" when the file gives none. */
   name: string;
@@ -128,9 +130,9 @@ export function toolGroups(config: AgentFileConfig | null | undefined, discovere
     const taken = new Set<string>();
     const mcpNamed = sets.filter((t) => t.type === 'mcp' && t.name).map((t) => `${t.name}_`);
     const unnamedMcp = sets.filter((t) => t.type === 'mcp' && !t.name).length;
-    const toolsets: ToolsetGroup[] = sets.map((t) => {
+    const toolsets: ToolsetGroup[] = sets.map((t, index) => {
       const type = t.type ?? '';
-      const g: ToolsetGroup = { type, name: t.name ?? '', filter: t.tools ?? [], tools: null };
+      const g: ToolsetGroup = { index, type, name: t.name ?? '', filter: t.tools ?? [], tools: null };
       const source = sourceOf(t);
       if (source) g.source = source;
       if (!all) return g;

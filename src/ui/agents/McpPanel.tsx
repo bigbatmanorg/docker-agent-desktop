@@ -69,10 +69,14 @@ function ServerCard({ s, list, token, team, onSignIn, onSignOut, busy }: {
   );
 }
 
-export function McpPanel({ agent, config, control }: { agent: string; config: Config | null; control: AgentControl | null }) {
+export function McpPanel({ agent, config, control, file = null }: {
+  agent: string; config: Config | null; control: AgentControl | null;
+  /** A native configuration loaded in place. */
+  file?: string | null;
+}) {
   const servers = mcpServers(config);
   const members = (config?.agents ?? []).map((a) => a.Name ?? a.name ?? '?');
-  const found = useStagedDiscovery(control, agent, config);
+  const found = useStagedDiscovery(control, agent, config, file);
   const tools = found.discovery?.state === 'done' ? found.discovery.tools : null;
   const failed = found.discovery && found.discovery.state !== 'done' ? found.discovery.error : null;
   const [tokens, setTokens] = useState<OAuthToken[]>([]);
@@ -109,7 +113,7 @@ export function McpPanel({ agent, config, control }: { agent: string; config: Co
   const signIn = (s: McpServer) => run('signin', async () => {
     if (!control) return;
     useToasts.getState().push({ level: 'info', title: `Signing in to ${s.name}`, body: 'Your browser opens the sign-in page; Docker Agent waits up to 5 minutes.' });
-    await oauthLogin(control.bridge, await engine(control), await stagedFile(control, agent), s.name);
+    await oauthLogin(control.bridge, await engine(control), await stagedFile(control, agent, file), s.name);
     await log(`mcp: signed in to a remote server of ${agent}`);
     await loadTokens();
     useToasts.getState().push({ level: 'success', title: `Signed in to ${s.name}`, body: 'Restart the runtime if chats should use the new sign-in now.' });

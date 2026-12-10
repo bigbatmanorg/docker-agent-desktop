@@ -82,6 +82,8 @@ func main() {
 		os.Exit(runAliases(os.Stdin, out))
 	case "toolsets":
 		os.Exit(runToolsets(os.Stdin, out))
+	case "toolset-types":
+		os.Exit(runToolsetTypes(os.Stdin, out))
 	case "skills":
 		os.Exit(runSkills(os.Stdin, out))
 	case "oauth":

@@ -23,6 +23,10 @@ vi.mock('../src/runtime/agent-ops.ts', async (orig) => ({
     calls.push(req.file);
     return answer();
   },
+  listToolsetTypes: async () => {
+    calls.push('toolset-types');
+    return readFileSync('test/fixtures/toolset-types-v1.168.1.json', 'utf8');
+  },
 }));
 vi.mock('@neutralinojs/lib', () => {
   const fail = new Proxy({}, { get: () => async () => { throw new Error('no native host in tests'); } });
@@ -31,6 +35,7 @@ vi.mock('@neutralinojs/lib', () => {
 
 import { useToolDiscovery } from '../src/stores/tool-discovery.ts';
 import { ToolsPanel } from '../src/ui/agents/ToolsPanel.tsx';
+import { clearToolsetTypes } from '../src/ui/agents/ToolsetEdit.tsx';
 
 const config = { agents: [
   { Name: 'root', sub_agents: ['helper'], toolsets: [{ type: 'filesystem', tools: ['read_file'] }, { type: 'think' }, { type: 'shell' }] },
@@ -119,10 +124,92 @@ describe('Tools section', () => {
     expect(calls).toHaveLength(1);
   });
 
+  test('a native configuration is discovered in place, not as a staged copy (GUI check finding)', async () => {
+    render(<ToolsPanel agent="docker-agent" config={config} control={control} file="/f/docker-agent.yaml" />);
+    const button = await screen.findByRole('button', { name: /Discover tools/ });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    await act(async () => fireEvent.click(button));
+    expect(calls).toEqual(['/f/docker-agent.yaml']);
+  });
+
   test('without a staged file the button is off and says why', async () => {
     fileText = null;
     render(<ToolsPanel agent="team" config={config} control={control} />);
     await waitFor(() => expect(screen.getByText(/not staged for this folder yet/)).toBeTruthy());
     expect((screen.getByRole('button', { name: /Discover tools/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+// 1.2 M2: adding and removing toolsets of the app's own agent files.
+const TEXT = [
+  'agents:',
+  '  root:',
+  '    model: auto',
+  '    sub_agents: [helper]',
+  '    toolsets:',
+  '      - type: filesystem',
+  '        tools: [read_file]',
+  '      - type: think',
+  '      - type: shell',
+  '  helper:',
+  '    model: auto',
+  '    toolsets:',
+  '      - type: todo',
+  '      - type: mcp',
+  '        name: gh',
+  '        remote:',
+  '          url: https://x.example.test/mcp',
+  '',
+].join('\n');
+
+describe('changing toolsets', () => {
+  beforeEach(() => clearToolsetTypes());
+  const editorWith = (apply: (after: string, reason: string) => Promise<void>) => ({ text: TEXT, apply: vi.fn(apply) });
+
+  test('add: the picker lists one-click types the member lacks; the review shows the diff; Apply hands over the new text', async () => {
+    const editor = editorWith(async () => {});
+    render(<ToolsPanel agent="team" config={config} control={control} editor={editor} />);
+    expect(calls).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a toolset to root' }));
+    const list = await screen.findByRole('list', { name: 'Toolsets you can add' });
+    expect(calls).toEqual(['toolset-types']);
+    expect(within(list).queryByRole('button', { name: 'Add shell' })).toBeNull();
+    expect(within(list).queryByRole('button', { name: 'Add mcp' })).toBeNull();
+    expect(screen.getByRole('list', { name: 'Toolsets that need settings' }).textContent).toContain('openapi');
+    fireEvent.click(within(list).getByRole('button', { name: 'Add memory' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('heading').textContent).toBe('Add a memory toolset to root?');
+    expect(within(dialog).getByLabelText('Changes').textContent).toContain('+       - type: memory');
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: /Apply/ })));
+    expect(editor.apply).toHaveBeenCalledWith(TEXT.replace('      - type: shell\n', '      - type: shell\n      - type: memory\n'), 'Added a memory toolset to “team”.');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  test('remove: exactly the chosen toolset; a failed Apply keeps the dialog with the reason', async () => {
+    const editor = editorWith(async () => { throw new Error('docker-agent rejected the file; the previous version is back in place.'); });
+    render(<ToolsPanel agent="team" config={config} control={control} editor={editor} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove toolset gh' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Changes').textContent).toMatch(/- {7}- type: mcp/);
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: /Remove/ })));
+    expect(editor.apply.mock.calls[0]![0]).toBe(TEXT.replace('      - type: mcp\n        name: gh\n        remote:\n          url: https://x.example.test/mcp\n', ''));
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('previous version is back');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  test('a change the file cannot take safely is refused before any review', async () => {
+    const editor = { text: 'agents:\n  root:\n    toolsets: [{type: filesystem}, {type: think}, {type: shell}]\n', apply: vi.fn(async () => {}) };
+    render(<ToolsPanel agent="team" config={config} control={control} editor={editor} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove toolset think' }));
+    expect(screen.getByRole('alert', { name: 'Toolset change refused' }).textContent).toMatch(/flow style.*Edit/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(editor.apply).not.toHaveBeenCalled();
+  });
+
+  test('built-in and native agents get no edit controls, only where to change them', () => {
+    render(<ToolsPanel agent="team" config={config} control={control} editNote="A built-in agent: to change its toolsets, save a copy with Edit YAML or use Change with builder." />);
+    expect(screen.queryByRole('button', { name: /Remove toolset/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Add a toolset/ })).toBeNull();
+    expect(screen.getByText(/save a copy with Edit YAML/)).toBeTruthy();
   });
 });

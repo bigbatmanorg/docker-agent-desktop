@@ -88,8 +88,8 @@ export interface StagedDiscovery {
  * The discovery of `agent` as staged for the folder's runtime. Opening a view only reads the staged
  * file (to know whether a kept result still fits it); `discover` runs docker-agent.
  */
-export function useStagedDiscovery(control: AgentControl | null, agent: string, reread: unknown): StagedDiscovery {
-  const file = control ? stagedPath(control, agent) : null;
+export function useStagedDiscovery(control: AgentControl | null, agent: string, reread: unknown, native?: string | null): StagedDiscovery {
+  const file = control ? stagedPath(control, agent, native) : null;
   const [hash, setHash] = useState<string | null>(null);
   const [blocked, setBlocked] = useState<string | null>(null);
   const read = useCallback(async (): Promise<string | null> => {

@@ -2,10 +2,13 @@
 // configures, of every type, grouped by team member, and — after the user asks for a discovery —
 // the tools docker-agent gives each member, searchable, with their details. Opening or switching
 // the view starts nothing.
-import { Search, Wrench } from 'lucide-react';
+// Since 1.2 M2 the app's own agent files can get and lose toolsets here (ToolsetEdit.tsx).
+import { Plus, Search, Trash2, Wrench } from 'lucide-react';
 import { useState } from 'react';
 import type { AgentFileConfig } from '../../client/api.ts';
+import { planAdd, planRemove } from '../../runtime/toolset-edit.ts';
 import { toolGroups, toolMatches, type MemberTools, type ToolInfo, type ToolsetGroup } from '../../runtime/tools.ts';
+import { AddToolsetPicker, ReviewDialog, type Review, type ToolsetEditor } from './ToolsetEdit.tsx';
 import type { AgentControl } from '../../stores/agents.ts';
 import { Badge } from '../kit/badge.tsx';
 import { Button } from '../kit/button.tsx';
@@ -21,7 +24,7 @@ function ToolList({ tools, label }: { tools: ToolInfo[]; label: string }) {
   );
 }
 
-function ToolsetCard({ g, query }: { g: ToolsetGroup; query: string }) {
+function ToolsetCard({ g, query, onRemove }: { g: ToolsetGroup; query: string; onRemove: (() => void) | null }) {
   const shown = g.tools?.filter((t) => toolMatches(t, query)) ?? null;
   if (query && !shown?.length) return null;
   const label = g.name || g.type || '(no type)';
@@ -31,6 +34,11 @@ function ToolsetCard({ g, query }: { g: ToolsetGroup; query: string }) {
         <Badge variant="outline">{g.type || 'unknown type'}</Badge>
         {g.name ? <span className="font-medium">{g.name}</span> : null}
         {g.tools ? <span className="text-muted-foreground">{g.tools.length} {g.tools.length === 1 ? 'tool' : 'tools'}</span> : null}
+        {onRemove ? (
+          <Button size="sm" variant="ghost" className="ml-auto h-6" aria-label={`Remove toolset ${label}`} onClick={onRemove}>
+            <Trash2 /> Remove
+          </Button>
+        ) : null}
       </div>
       {g.source ? <div className="break-all font-mono text-[11px] text-muted-foreground">{g.source}</div> : null}
       {g.filter.length ? <div>Only the tools: <span className="font-mono">{g.filter.join(', ')}</span></div> : null}
@@ -45,13 +53,15 @@ function ToolsetCard({ g, query }: { g: ToolsetGroup; query: string }) {
   );
 }
 
-function MemberSection({ m, team, query }: { m: MemberTools; team: boolean; query: string }) {
+interface MemberEdit { onRemove(g: ToolsetGroup): void; onAdd(): void; picker: React.ReactNode }
+
+function MemberSection({ m, team, query, edit }: { m: MemberTools; team: boolean; query: string; edit: MemberEdit | null }) {
   const other = m.other?.filter((t) => toolMatches(t, query)) ?? [];
   // While searching, a member without a matching tool is left out (GUI check finding).
   if (query && !other.length && !m.toolsets.some((g) => g.tools?.some((t) => toolMatches(t, query)))) return null;
   const body = (
     <>
-      {m.toolsets.map((g, i) => <ToolsetCard key={`${g.type}|${g.name}|${i}`} g={g} query={query} />)}
+      {m.toolsets.map((g, i) => <ToolsetCard key={`${g.type}|${g.name}|${i}`} g={g} query={query} onRemove={edit ? () => edit.onRemove(g) : null} />)}
       {other.length ? (
         <div className="flex flex-col rounded-md border border-dashed px-2 py-1.5 text-xs" role="group" aria-label={`Other tools of ${m.member}`}>
           <span className="font-medium">Other tools</span>
@@ -60,6 +70,13 @@ function MemberSection({ m, team, query }: { m: MemberTools; team: boolean; quer
         </div>
       ) : null}
       {!m.toolsets.length && !other.length && !query ? <p className="text-xs text-muted-foreground">No toolsets.</p> : null}
+      {edit && !query ? (
+        edit.picker ?? (
+          <Button size="sm" variant="ghost" className="self-start" aria-label={`Add a toolset to ${m.member}`} onClick={edit.onAdd}>
+            <Plus /> Add toolset
+          </Button>
+        )
+      ) : null}
     </>
   );
   if (!team) return body;
@@ -71,9 +88,52 @@ function MemberSection({ m, team, query }: { m: MemberTools; team: boolean; quer
   );
 }
 
-export function ToolsPanel({ agent, config, control }: { agent: string; config: AgentFileConfig | null; control: AgentControl | null }) {
-  const { discovery, running, blocked, discover } = useStagedDiscovery(control, agent, config);
+export function ToolsPanel({ agent, config, control, file = null, editor = null, editNote = null }: {
+  agent: string; config: AgentFileConfig | null; control: AgentControl | null;
+  /** A native configuration loaded in place: docker-agent reads it, not a staged copy. */
+  file?: string | null;
+  /** Set for the app's own agent files (1.2 M2). */
+  editor?: ToolsetEditor | null;
+  /** Where toolsets of this agent are changed instead, when it cannot be edited here. */
+  editNote?: string | null;
+}) {
+  const { discovery, running, blocked, discover } = useStagedDiscovery(control, agent, config, file);
   const [query, setQuery] = useState('');
+  const [adding, setAdding] = useState<string | null>(null);
+  const [review, setReview] = useState<Review | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const plan = (fn: () => Review) => {
+    setEditError(null);
+    try {
+      setReview(fn());
+    } catch (e) {
+      setEditError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const memberEdit = (m: MemberTools): MemberEdit | null => (editor && control ? {
+    onRemove: (g) => plan(() => ({
+      title: `Remove the ${g.name || g.type} toolset from ${m.member}?`,
+      reason: `Removed the ${g.name || g.type} toolset from “${agent}”.`,
+      after: planRemove(editor.text, m.member, g.index, { type: g.type, name: g.name }),
+      confirmLabel: 'Remove',
+      destructive: true,
+    })),
+    onAdd: () => setAdding(m.member),
+    picker: adding === m.member ? (
+      <AddToolsetPicker
+        member={m.member}
+        control={control}
+        present={m.toolsets.map((g) => g.type)}
+        onClose={() => setAdding(null)}
+        onPick={(type) => plan(() => ({
+          title: `Add a ${type} toolset to ${m.member}?`,
+          reason: `Added a ${type} toolset to “${agent}”.`,
+          after: planAdd(editor.text, config, m.member, type),
+          confirmLabel: 'Apply',
+        }))}
+      />
+    ) : null,
+  } : null);
   const tools = discovery?.state === 'done' ? discovery.tools : null;
   const members = toolGroups(config, tools);
   const team = members.length > 1;
@@ -103,8 +163,11 @@ export function ToolsPanel({ agent, config, control }: { agent: string; config: 
       {discovery && discovery.state !== 'done' ? (
         <pre role="alert" className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-destructive/10 p-2 text-xs text-destructive">{discovery.error}</pre>
       ) : null}
-      {members.map((m) => <MemberSection key={m.member} m={m} team={team} query={query} />)}
+      {editNote ? <p className="text-[11px] text-muted-foreground">{editNote}</p> : null}
+      {editError ? <pre role="alert" aria-label="Toolset change refused" className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-destructive/10 p-2 text-xs text-destructive">{editError}</pre> : null}
+      {members.map((m) => <MemberSection key={m.member} m={m} team={team} query={query} edit={memberEdit(m)} />)}
       {query && tools && !tools.some((a) => a.tools.some((t) => toolMatches(t, query))) ? <p className="text-xs text-muted-foreground">No tool matches “{query}”.</p> : null}
+      {review && editor ? <ReviewDialog review={review} editor={editor} onClose={() => { setReview(null); setAdding(null); }} /> : null}
     </section>
   );
 }

@@ -11,7 +11,7 @@ import { writeSharedFiles } from './staging.ts';
  * Runs `docker-agent-desktop-bridge <command>` (a constant word) with one JSON line on stdin. Returns the error
  * message or null, and the `output` field of the done event.
  */
-async function helperRun(bridge: string, command: 'open' | 'check-agent' | 'git' | 'title' | 'doctor' | 'aliases' | 'toolsets' | 'skills' | 'oauth' | 'chatgpt' | 'search-test' | 'update-check' | 'update-start', request: object): Promise<{ error: string | null; reason?: string; output: string; done: Record<string, unknown> }> {
+async function helperRun(bridge: string, command: 'open' | 'check-agent' | 'git' | 'title' | 'doctor' | 'aliases' | 'toolsets' | 'toolset-types' | 'skills' | 'oauth' | 'chatgpt' | 'search-test' | 'update-check' | 'update-start', request: object): Promise<{ error: string | null; reason?: string; output: string; done: Record<string, unknown> }> {
   const proc = await spawnHelper(bridge, [command]);
   let error: string | null = null;
   let reason: string | undefined;
@@ -107,6 +107,13 @@ export async function listSkills(bridge: string, req: EngineRun & { file: string
 export async function listToolsets(bridge: string, req: EngineRun & { file: string }): Promise<string> {
   const r = await helperRun(bridge, 'toolsets', req);
   if (r.error) throw Object.assign(new Error(r.error), { timedOut: r.reason === 'timeout' });
+  return r.output;
+}
+
+/** `docker-agent toolsets --format json`: the built-in toolset types of the engine (starts nothing). */
+export async function listToolsetTypes(bridge: string, req: EngineRun): Promise<string> {
+  const r = await helperRun(bridge, 'toolset-types', req);
+  if (r.error) throw new Error(r.error);
   return r.output;
 }
 

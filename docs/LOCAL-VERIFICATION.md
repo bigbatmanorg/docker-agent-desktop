@@ -38,7 +38,35 @@ that cannot start is dropped by `debug toolsets` with exit 0 and no message at a
 | GUI findings fixed (each with a test) | An MCP server that did not start showed "0 tools … No tools from this toolset" (now says it may not have started); while searching, a member with no match kept its empty heading |
 
 Not checked in the window: a discovery that fails or times out (component tests only; the pinned
-engine does not fail for a broken MCP server), the two fixes above (next build).
+engine does not fail for a broken MCP server). The two fixes above were seen in the M2 build.
+
+### M2 add and remove common toolsets
+
+Each toolset of an agent file of the app's own (global or folder) has **Remove**, and each member
+**Add toolset**: a picker built from `toolsets --format json` (new bridge command
+`toolset-types`, 30 s limit, cached per engine) with the 13 types that need no settings as one
+click, and the others listed with their summary and docs. Both open a review with the diff; Apply
+checks the new text with docker-agent, writes only if the file is still what was read, and
+restarts the runtime; a cancelled restart or a rejected file puts the previous file back. Remove
+takes exactly the selected block-style item (comments and other sections kept; the empty list
+becomes `toolsets: []`); flow style, anchors, a duplicate type or a file that moved refuse with
+the reason. Built-in agents point to Edit YAML / Change with builder, native ones to the original
+file.
+
+Probe (pinned v1.168.1): each bare `- type: X` of the 13 one-click types validates with tools;
+`a2a`, `lsp`, `mcp`, `model_picker`, `open_url`, `openapi`, `rag` fail without settings; `api`,
+`script`, `webhook` load with 0 tools (fixture `test/fixtures/toolset-types-v1.168.1.json`).
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit` | Verified, 0 errors |
+| Unit tests (`npx vitest run`) | Verified: 942 passed, 118 skipped (integration), 0 failed |
+| New tests: `test/toolset-edit.test.ts` (type list parser, add/remove planning, refusals: settings needed, duplicate, anchors, flow style, moved item, last item, comments, CRLF); `test/tools-panel.test.tsx` (picker, diff review, Apply, Remove, failed Apply keeps the dialog, refusal before review, no controls for built-in, native file discovered in place); `test/toolset-apply.test.tsx` (real Agents screen: written and restarted; docker-agent refuses → nothing written; file changed → nothing written; restart cancelled → put back; runtime rejects → put back and restarted; late answer of the old runtime) | Verified |
+| Go (`go vet`, `go test ./...`), `toolset-types` arguments, failure, time limit | Verified |
+| GUI check: built package, private display, mock model (`.work/drive/flow-1.2.sh m1 m2 native`), 34 checks, screenshots read | Verified: picker from the engine; add `memory` to helper → diff, restart toast, file on disk has it, leading comment kept; remove `shell` from root → only that line in the diff, gone from the file; built-in `assistant` and a native `docker-agent.yaml` show the note and no edit controls |
+| GUI findings fixed (each with a test) | After a change the Tools section could go blank: a late answer of the runtime before the restart overwrote the config. On a native agent, Tools, MCP "Show tools", MCP sign-in and Skills looked for a staged copy that does not exist ("not staged for this folder yet"); they now use the original file (the last three since 1.1) |
+
+Not checked in the window: a validation failure or a cancelled restart (component tests only).
 
 ## 1.1 (2026-12-10, `docs/PLAN-1.1.md`)
 

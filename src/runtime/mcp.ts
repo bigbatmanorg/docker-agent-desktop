@@ -110,15 +110,21 @@ const indentOf = (l: string) => l.length - l.trimStart().length;
 const isContent = (l: string) => l.trim() !== '' && !l.trimStart().startsWith('#');
 const keyRe = (key: string) => new RegExp(`^\\s*(["']?)${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\1\\s*:(.*)$`);
 
-/**
- * Adds a toolset to `agents.<agent>.toolsets` of an agent file in block style, keeping every other
- * line as it is (comments, order, CRLF). Throws when the file is written in a way this cannot
- * edit safely (flow style); the user then edits the YAML.
- */
-export function addToolset(text: string, agent: string, toolset: string[]): string {
-  const crlf = text.includes('\r\n');
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
-  const cannot = (why: string) => new Error(`Docker Agent cannot add the server to this file (${why}); add it in the YAML with Edit.`);
+/** Where an agent's toolsets are in the lines of an agent file (block style only). */
+interface ToolsetsBlock {
+  /** The agent's key line and the end of its block. */
+  at: number;
+  end: number;
+  childIndent: number;
+  /** The `toolsets:` line, or -1; its list ends before tsEnd. */
+  tsAt: number;
+  tsEnd: number;
+  itemIndent: number;
+  /** The last line of lines[from, to) that belongs to the block (see below). */
+  lastContent(from: number, to: number): number;
+}
+
+function toolsetsBlock(lines: string[], agent: string, cannot: (why: string) => Error): ToolsetsBlock {
   const agentsAt = lines.findIndex((l) => /^agents\s*:/.test(l));
   if (agentsAt < 0) throw cannot('no top-level "agents:" block');
   if (isContent(lines[agentsAt]!.replace(/^agents\s*:/, '')) ) throw cannot('"agents:" is not a block');
@@ -147,31 +153,95 @@ export function addToolset(text: string, agent: string, toolset: string[]): stri
     for (let i = to - 1; i >= from; i--) if (isContent(lines[i]!) || (lines[i]!.trim() !== '' && indentOf(lines[i]!) > childIndent)) return i;
     return from - 1;
   };
-  const pad = (n: number) => ' '.repeat(n);
-  let insertAt: number;
-  let itemIndent: number;
-  let head: string[] = [];
   const tsAt = lines.findIndex((l, i) => i > at && i < end && isContent(l) && indentOf(l) === childIndent && /^\s*toolsets\s*:/.test(l));
+  let tsEnd = end;
+  let itemIndent = childIndent + 2;
   if (tsAt >= 0) {
     const rest = lines[tsAt]!.replace(/^\s*toolsets\s*:/, '').trim();
-    if (rest === '[]') {
-      lines[tsAt] = `${pad(childIndent)}toolsets:`;
-    } else if (rest && !rest.startsWith('#')) throw cannot('"toolsets" is written in flow style');
-    let tsEnd = end;
+    if (rest && rest !== '[]' && !rest.startsWith('#')) throw cannot('"toolsets" is written in flow style');
     for (let i = tsAt + 1; i < end; i++) {
       const l = lines[i]!;
       if (!isContent(l)) continue;
       if (indentOf(l) < childIndent || (indentOf(l) === childIndent && !l.trimStart().startsWith('-'))) { tsEnd = i; break; }
     }
     const item = lines.slice(tsAt + 1, tsEnd).find((l) => isContent(l) && l.trimStart().startsWith('-'));
-    itemIndent = item ? indentOf(item) : childIndent + 2;
-    insertAt = Math.max(lastContent(tsAt + 1, tsEnd), tsAt) + 1;
-  } else {
-    itemIndent = childIndent + 2;
-    insertAt = Math.max(lastContent(at + 1, end), at) + 1;
-    head = [`${pad(childIndent)}toolsets:`];
+    if (item) itemIndent = indentOf(item);
   }
-  lines.splice(insertAt, 0, ...head, ...toolset.map((l) => pad(itemIndent) + l));
-  const out = lines.join('\n');
-  return crlf ? out.replace(/\n/g, '\r\n') : out;
+  return { at, end, childIndent, tsAt, tsEnd, itemIndent, lastContent };
+}
+
+const splitLines = (text: string) => ({ crlf: text.includes('\r\n'), lines: text.replace(/\r\n/g, '\n').split('\n') });
+const joinLines = (lines: string[], crlf: boolean) => (crlf ? lines.join('\r\n') : lines.join('\n'));
+const pad = (n: number) => ' '.repeat(n);
+
+/**
+ * Adds a toolset to `agents.<agent>.toolsets` of an agent file in block style, keeping every other
+ * line as it is (comments, order, CRLF). Throws when the file is written in a way this cannot
+ * edit safely (flow style); the user then edits the YAML.
+ */
+export function addToolset(text: string, agent: string, toolset: string[]): string {
+  const { crlf, lines } = splitLines(text);
+  const cannot = (why: string) => new Error(`Docker Agent cannot add the toolset to this file (${why}); add it in the YAML with Edit.`);
+  const b = toolsetsBlock(lines, agent, cannot);
+  let insertAt: number;
+  let head: string[] = [];
+  if (b.tsAt >= 0) {
+    if (lines[b.tsAt]!.replace(/^\s*toolsets\s*:/, '').trim() === '[]') lines[b.tsAt] = `${pad(b.childIndent)}toolsets:`;
+    insertAt = Math.max(b.lastContent(b.tsAt + 1, b.tsEnd), b.tsAt) + 1;
+  } else {
+    insertAt = Math.max(b.lastContent(b.at + 1, b.end), b.at) + 1;
+    head = [`${pad(b.childIndent)}toolsets:`];
+  }
+  lines.splice(insertAt, 0, ...head, ...toolset.map((l) => pad(b.itemIndent) + l));
+  return joinLines(lines, crlf);
+}
+
+/** The value of `key:` in one YAML line of a list item (`- type: x` or `  type: "x"`), unquoted. */
+function itemValue(line: string, key: string): string | null {
+  const m = new RegExp(`^\\s*(?:-\\s+)?${key}\\s*:\\s*(.*?)\\s*(?:#.*)?$`).exec(line);
+  if (!m) return null;
+  return m[1]!.replace(/^(["'])(.*)\1$/, '$2');
+}
+
+/**
+ * Removes the `index`-th toolset (file order) of `agents.<agent>.toolsets`: exactly the lines of
+ * that list item, after checking it is the expected type and name. When it was the last one, the
+ * `toolsets:` line goes too. Other lines stay as they are (comments, order, CRLF). Throws for flow
+ * style, a one-line `- {…}` item, or an item that is not the expected one.
+ */
+export function removeToolset(text: string, agent: string, index: number, expect: { type: string; name?: string }): string {
+  const { crlf, lines } = splitLines(text);
+  const cannot = (why: string) => new Error(`Docker Agent cannot remove the toolset from this file (${why}); remove it in the YAML with Edit.`);
+  const b = toolsetsBlock(lines, agent, cannot);
+  if (b.tsAt < 0) throw cannot(`"${agent}" has no toolsets list`);
+  const starts: number[] = [];
+  for (let i = b.tsAt + 1; i < b.tsEnd; i++) {
+    const l = lines[i]!;
+    if (isContent(l) && indentOf(l) === b.itemIndent && l.trimStart().startsWith('-')) starts.push(i);
+  }
+  const from = starts[index];
+  if (from === undefined) throw cannot(`it has no toolset number ${index + 1}`);
+  const next = starts[index + 1] ?? b.tsEnd;
+  // The item's last line: content, or a comment indented deeper than the dash (a comment at the
+  // dash's indent belongs to the item after it).
+  let to = from + 1;
+  for (let i = next - 1; i > from; i--) {
+    const l = lines[i]!;
+    if (isContent(l) || (l.trim() !== '' && indentOf(l) > b.itemIndent)) { to = i + 1; break; }
+  }
+  const item = lines.slice(from, to);
+  if (/^\s*-\s*[{[]/.test(item[0]!)) throw cannot('the toolset is written in flow style');
+  const own = item.filter((l, i) => i === 0 || indentOf(l) === b.itemIndent + 2);
+  const value = (key: string) => own.map((l) => itemValue(l, key)).find((v) => v !== null) ?? null;
+  if (value('type') !== expect.type || (value('name') ?? '') !== (expect.name ?? '')) {
+    throw cannot('the file changed: that toolset is not where it was');
+  }
+  lines.splice(from, to - from);
+  if (starts.length === 1) {
+    // Nothing is left in the list: the key goes too, with the lines between it and the item.
+    const tsTo = from;
+    if (lines.slice(b.tsAt + 1, tsTo).every((l) => l.trim() === '')) lines.splice(b.tsAt, tsTo - b.tsAt);
+    else lines[b.tsAt] = `${pad(b.childIndent)}toolsets: []`;
+  }
+  return joinLines(lines, crlf);
 }

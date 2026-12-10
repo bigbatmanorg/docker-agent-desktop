@@ -28,6 +28,35 @@ func runToolsets(stdin io.Reader, out *emitter) int {
 	return runDebugList("toolsets", stdin, out)
 }
 
+// toolsetTypesLimit: listing the built-in toolset types starts nothing.
+var toolsetTypesLimit = 30 * time.Second
+
+// runToolsetTypes implements `docker-agent-desktop-bridge toolset-types` (1.2 M2): one JSON line
+// with the engine fields; it runs `docker-agent toolsets --format json` with the engine's folders
+// (the command takes only the global flags) and prints {"event":"done","output":"<the JSON>"}.
+func runToolsetTypes(stdin io.Reader, out *emitter) int {
+	var req engineRequest
+	if err := readConfigLine(stdin, &req); err != nil {
+		return out.fail("toolset-types: %v", err)
+	}
+	if err := req.validate(); err != nil {
+		return out.fail("toolset-types: %v", err)
+	}
+	args := []string{"toolsets", "--format", "json", "--config-dir", req.ConfigDir, "--data-dir", req.DataDir, "--cache-dir", req.CacheDir}
+	res, err := runEngine(&req, args, toolsetTypesLimit)
+	if err != nil {
+		return out.fail("toolset-types: %v", err)
+	}
+	if res.TimedOut {
+		return out.fail("docker-agent toolsets did not finish within %d s", int(toolsetTypesLimit/time.Second))
+	}
+	if res.Code != 0 {
+		return out.fail("%s", shorten(lastLines(res.Stderr, 20), 4000))
+	}
+	out.emit(map[string]any{"event": "done", "output": res.Stdout})
+	return 0
+}
+
 // runSkills implements `docker-agent-desktop-bridge skills` (roadmap 0.5 milestone 12) like `toolsets`: `docker-agent
 // debug skills --json <engine flags> -- <file>`, run in "dir" (local skills are found from the
 // working folder), lists every agent's skills with the path of each SKILL.md.

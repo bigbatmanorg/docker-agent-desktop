@@ -25,7 +25,11 @@ const SCOPE: Record<SkillScope, string> = { project: 'this folder', global: 'you
 
 interface Open { agent: string; skill: SkillInfo; scope: SkillScope; text: string; crlf: boolean }
 
-export function SkillsPanel({ agent, config, control }: { agent: string; config: AgentFileConfig | null; control: AgentControl | null }) {
+export function SkillsPanel({ agent, config, control, file = null }: {
+  agent: string; config: AgentFileConfig | null; control: AgentControl | null;
+  /** A native configuration loaded in place. */
+  file?: string | null;
+}) {
   const members = (config?.agents ?? []).map((a) => ({ name: a.Name ?? a.name ?? '?', use: skillsUse(a.skills) }));
   const enabled = members.some((m) => m.use.enabled);
   const [home, setHome] = useState('');
@@ -59,7 +63,7 @@ export function SkillsPanel({ agent, config, control }: { agent: string; config:
   };
   const load = async (): Promise<AgentSkills[]> => {
     if (!control) return [];
-    const next = parseSkills(await listSkills(control.bridge, { ...(await engine(control)), file: await stagedFile(control, agent) }));
+    const next = parseSkills(await listSkills(control.bridge, { ...(await engine(control)), file: await stagedFile(control, agent, file) }));
     setList(next);
     await log(`skills: listed the skills of ${agent} (${next.reduce((n, a) => n + a.skills.length, 0)})`);
     return next;

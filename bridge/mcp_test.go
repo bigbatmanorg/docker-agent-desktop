@@ -44,6 +44,32 @@ func TestToolsetsArgsAndOutput(t *testing.T) {
 	}
 }
 
+// 1.2 M2: `toolsets --format json` with the global folder flags only (no --env-from-file).
+func TestToolsetTypesArgsFailureAndTimeLimit(t *testing.T) {
+	req := fakeEngine(t, "echo-args")
+	code, ev, _ := lastEvent(func(e *emitter) int { return runToolsetTypes(strings.NewReader(engineLine(req, nil)), e) })
+	if code != 0 || ev["event"] != "done" || !strings.Contains(ev["output"].(string), "title from fake") {
+		t.Fatalf("code %d %v", code, ev)
+	}
+	rec, _ := os.ReadFile(filepath.Join(req.ConfigDir, "args.txt"))
+	want := "toolsets\n--format\njson\n--config-dir\n" + req.ConfigDir + "\n--data-dir\n" + req.DataDir + "\n--cache-dir\n" + req.CacheDir + "\nENV "
+	if !strings.HasPrefix(string(rec), want) {
+		t.Fatalf("args:\n%s\nwant:\n%s", rec, want)
+	}
+	failing := fakeEngine(t, "fail")
+	code, ev, all := lastEvent(func(e *emitter) int { return runToolsetTypes(strings.NewReader(engineLine(failing, nil)), e) })
+	if code != 1 || ev["event"] != "error" || !strings.Contains(ev["message"].(string), "boom") || strings.Contains(all, "sk-test-secret-123456") {
+		t.Fatalf("code %d %v", code, all)
+	}
+	old := toolsetTypesLimit
+	toolsetTypesLimit = 500 * time.Millisecond
+	defer func() { toolsetTypesLimit = old }()
+	code, ev, _ = lastEvent(func(e *emitter) int { return runToolsetTypes(strings.NewReader(engineLine(fakeEngine(t, "sleep"), nil)), e) })
+	if code != 1 || !strings.Contains(ev["message"].(string), "did not finish") {
+		t.Fatalf("code %d %v", code, ev)
+	}
+}
+
 func TestSkillsArgs(t *testing.T) {
 	req := fakeEngine(t, "echo-args")
 	file := filepath.Join(req.ConfigDir, "a.yaml")

@@ -62,9 +62,9 @@ describe('toolGroups', () => {
   test('configured toolsets of every type before discovery, tools unknown', () => {
     const g = toolGroups({ agents: [{ Name: 'root', toolsets: [{ type: 'shell' }, { type: 'some_future_type' }, { type: 'mcp', ref: 'docker:github' }] }] }, null);
     expect(g).toEqual([{ member: 'root', other: null, toolsets: [
-      { type: 'shell', name: '', filter: [], tools: null },
-      { type: 'some_future_type', name: '', filter: [], tools: null },
-      { type: 'mcp', name: '', filter: [], source: 'docker:github', tools: null },
+      { index: 0, type: 'shell', name: '', filter: [], tools: null },
+      { index: 1, type: 'some_future_type', name: '', filter: [], tools: null },
+      { index: 2, type: 'mcp', name: '', filter: [], source: 'docker:github', tools: null },
     ] }]);
   });
   test('discovered tools land under their toolset; sub-agent transfer is "other"', () => {

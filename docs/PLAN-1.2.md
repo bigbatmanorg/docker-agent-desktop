@@ -77,8 +77,9 @@ failure state.
    that need no settings are addable in one click. Candidates: `filesystem`, `shell`, `todo`,
    `memory`, `think`, `fetch`, `git`, `datetime`, `calculator`, `plan`, `tasks`, `user_prompt`,
    `environment`; the list is fixed only after each bare `- type: X` passes validation with the
-   pinned engine (not yet checked). Other types show their summary and docs link and "edit the
-   file".
+   pinned engine (checked 2026-12-10: all 13 load with tools; `a2a`, `lsp`, `mcp`,
+   `model_picker`, `open_url`, `openapi`, `rag` fail without settings; `api`, `script`, `webhook`
+   load with 0 tools). Other types show their summary and docs link and "edit the file".
 2. Add uses `addToolset`; remove deletes exactly the selected block-style list item. Comments, CRLF
    and other sections are kept; flow style, anchors/references or ambiguous blocks refuse with
    "edit the file".

@@ -240,6 +240,31 @@ function YamlDialog({ agent, text, onClose, onSaved }: { agent: AgentInfo; text:
   );
 }
 
+/**
+ * A toolset change of an agent file of the app's own (1.2 M2): check with docker-agent, write only
+ * if the file is still `before`, restart; the previous file is put back when the restart is
+ * cancelled or docker-agent rejects the new one.
+ */
+async function applyAgentEdit(agent: AgentInfo, before: string, after: string, reason: string): Promise<void> {
+  const control = screenControl();
+  if (!control) throw new Error('The runtime is not running.');
+  const err = await checkAgentText(control.bridge, control.runtime, control.home, agent.name, after, useSettings.getState().settings.genUi.instructions);
+  if (err) throw new Error(`docker-agent does not accept the changed file; nothing was written.\n\n${err}`);
+  if ((await readText(agent.path)) !== before) throw new Error('The file changed since it was read; nothing was written. Open the agent again.');
+  await writeText(agent.path, after);
+  await log(`agents: toolsets of ${agent.path} changed`);
+  const r = await restartAfter(reason, agent.path);
+  if (r === 'cancelled') {
+    await writeText(agent.path, before);
+    throw new Error('Not changed: the restart was cancelled, so the previous file was put back.');
+  }
+  if (r) {
+    await writeText(agent.path, before);
+    await restartAfter(`Put the previous “${agent.name}” back.`, null);
+    throw new Error(`docker-agent rejected the file; the previous version is back in place.\n\n${r}`);
+  }
+}
+
 function AgentDetail({ agent, onBuilder }: { agent: AgentInfo; onBuilder(agent: AgentInfo): void }) {
   const control = useAgentControl();
   const api = useFolderApi(control?.folder);
@@ -261,7 +286,13 @@ function AgentDetail({ agent, onBuilder }: { agent: AgentInfo; onBuilder(agent: 
     readAgentText(agent).then(setText, (e) => setProblem(`Could not read the file: ${String(e)}`));
   }, [agent.name, agent.path]);
   useEffect(() => {
-    api?.getAgentConfig(agent.name).then(setConfig, () => setConfig(null));
+    // A late answer from a runtime that has since restarted, or for another agent, is dropped
+    // (1.2 M2 GUI check: it blanked the Tools section after a toolset change).
+    let live = true;
+    api?.getAgentConfig(agent.name).then((c) => live && setConfig(c), () => live && setConfig(null));
+    return () => {
+      live = false;
+    };
   }, [agent.name, api]);
 
   const toast = (title: string, body?: string) => useToasts.getState().push({ level: 'info', title, ...(body ? { body } : {}) });
@@ -366,9 +397,25 @@ function AgentDetail({ agent, onBuilder }: { agent: AgentInfo; onBuilder(agent: 
         </section>
       ) : null}
       {builtInTeam ? <TeamRoleModels onReload={control ? () => void workspaceActions().reloadAgents(control.folder) : null} /> : null}
-      <ToolsPanel agent={agent.name} config={config} control={control} />
-      <McpPanel agent={agent.name} config={config} control={control} />
-      <SkillsPanel agent={agent.name} config={config} control={control} />
+      <ToolsPanel
+        agent={agent.name}
+        config={config}
+        control={control}
+        file={agent.native ? agent.path : null}
+        editor={writable && text !== null ? {
+          text,
+          apply: async (after, reason) => {
+            await applyAgentEdit(agent, text, after, reason);
+            // The restart gives a new api, and the effect above reads the new config from it.
+            setText(after);
+          },
+        } : null}
+        editNote={agent.native
+          ? 'To change toolsets, edit the original configuration (Open in editor).'
+          : agent.source === 'built-in' ? 'A built-in agent: to change its toolsets, save a copy with Edit YAML or use Change with builder.' : null}
+      />
+      <McpPanel agent={agent.name} config={config} control={control} file={agent.native ? agent.path : null} />
+      <SkillsPanel agent={agent.name} config={config} control={control} file={agent.native ? agent.path : null} />
       {agent.source === 'built-in' && text !== null ? <InstructionFiles yaml={text} /> : null}
       {editing && text !== null ? <YamlDialog agent={agent} text={text} onClose={() => setEditing(false)} onSaved={setText} /> : null}
     </div>

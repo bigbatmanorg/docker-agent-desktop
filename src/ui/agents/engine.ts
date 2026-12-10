@@ -13,14 +13,18 @@ export async function engine(control: AgentControl): Promise<EngineRun> {
   return engineRun(control.home, control.runtime, engineEnv(control.home, engineSetup(useSettings.getState().settings)), control.folder);
 }
 
-/** The staged path of an agent file for the folder's runtime (it may not exist yet). */
-export function stagedPath(control: AgentControl, agent: string): string {
+/**
+ * The agent file the folder's runtime loads: a native configuration in place (`file`), otherwise
+ * the staged copy of the agent (it may not exist yet).
+ */
+export function stagedPath(control: AgentControl, agent: string, file?: string | null): string {
+  if (file) return file;
   return join(stagedAgentsDir(control.projectDir, hostPid()), `${agent}.yaml`);
 }
 
 /** The agent file as staged for the folder's runtime (what docker-agent actually loads). */
-export async function stagedFile(control: AgentControl, agent: string): Promise<string> {
-  const f = stagedPath(control, agent);
+export async function stagedFile(control: AgentControl, agent: string, file?: string | null): Promise<string> {
+  const f = stagedPath(control, agent, file);
   if (!(await exists(f))) throw new Error('The agent is not staged for this folder yet; start its runtime first.');
   return f;
 }
