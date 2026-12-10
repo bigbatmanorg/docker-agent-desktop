@@ -201,6 +201,26 @@ Windows can drift by a pixel per resize at fractional scaling; on Windows, Win+a
 snap the window (Windows does not snap a window without a caption; tried on the VM); dragging to
 a screen edge was not tried.
 
+## Release v1.1.0 (2026-12-10)
+
+Published https://github.com/bigbatmanorg/docker-agent-desktop/releases/tag/v1.1.0 from `58b4d6b`
+with `npm run release` and `gh release edit --draft=false`, on the owner's go ("implement all
+milestones … then do the commit, push, and release").
+
+| Check | Status |
+| --- | --- |
+| `npm run release`: type check, `npm test` 902 passed / 117 skipped, scope check, Go tests, `go vet` (Windows), build, update integration tests 3 passed / 1 skipped | Verified |
+| Draft assets downloaded back: all five match `SHA256SUMS`; both installers carry 1.1.0; `install.sh` identical to the built one | Verified |
+| `releases/latest` (API) serves `v1.1.0` | Verified |
+| Linux, private HOME: v1.0.0 `install.sh` from GitHub, a data file added, `docker-agent-desktop --update` installed 1.1.0 (`install-info.json` source `github`), data file kept; 1.1.0 started on Xvfb, its log shows `[1.1.0] started` and "latest release 1.1.0, this is 1.1.0"; `--uninstall` kept the data | Verified |
+| Windows Server 2022 VM, test profile: v1.0.0 `install.ps1` from GitHub, then `irm …/releases/latest/download/install.ps1 \| iex` installed 1.1.0 (Start menu shortcut, source `github`); 1.1.0 started in the logged-on desktop and found itself the latest release; data file kept; `-Uninstall` | Verified |
+
+Not verified: the in-app **Update and restart** from 1.0.0 to 1.1.0 (the installer's update path was
+used; the in-app path was covered with a local fake GitHub in 1.0); Windows 10/11 desktop editions.
+The published Windows zip was rebuilt by `npm run release` and is not byte-identical to the one used
+in the Windows GUI check (same source; the zip is not reproducible); the published one was installed
+and started, not driven through the GUI flow.
+
 ## Release v1.0.0 (2026-12-10)
 
 Published https://github.com/bigbatmanorg/docker-agent-desktop/releases/tag/v1.0.0 from `7e2135e`
