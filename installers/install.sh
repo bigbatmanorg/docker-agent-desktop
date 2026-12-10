@@ -48,6 +48,11 @@ case "$USERDATA" in /?*) ;; *) fail "DOCKER_AGENT_DESKTOP_HOME must be an absolu
 case "$USERDATA" in *'/..'*|*'/./'*|*/.) fail "DOCKER_AGENT_DESKTOP_HOME must not contain . or .. ($USERDATA)." ;; esac
 [ "$USERDATA" != "${HOME%/}" ] || fail 'DOCKER_AGENT_DESKTOP_HOME must not be the home folder itself.'
 SIZES='16 24 32 48 64 128 256 512'
+# KDE Plasma on Wayland draws its own title bar over the app's: the toolkit asks KWin for one when
+# the window first appears and cannot take that back later (docs/LOCAL-VERIFICATION.md). A KWin
+# window rule for this app only turns it off; uninstall removes the rule again.
+KWIN_RULES="${XDG_CONFIG_HOME:-"$HOME/.config"}/kwinrulesrc"
+KWIN_RULE='docker-agent-desktop-frame'
 WAIT_SECONDS=${DOCKER_AGENT_DESKTOP_WAIT_SECONDS:-120}
 
 # Release location. Tests point these at a loopback server; anything else must be GitHub over HTTPS.
@@ -123,7 +128,59 @@ wait_for_exit() {
   [ -z "$running" ] || fail "$NAME is running (pid ${running% }). Close every $NAME window and run the command again."
 }
 
+# KDE's own config tools (present wherever KWin is); without them there is no KWin to configure.
+kde_tools() {
+  for v in 6 5; do
+    if command -v "kwriteconfig$v" >/dev/null 2>&1 && command -v "kreadconfig$v" >/dev/null 2>&1; then
+      KWRITE="kwriteconfig$v" KREAD="kreadconfig$v"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# The list of rule names in [General] rules, without ours; the count follows the list.
+kwin_rules_without_ours() {
+  "$KREAD" --file "$KWIN_RULES" --group General --key rules 2>/dev/null | tr ',' '\n' | grep -vx -e "$KWIN_RULE" -e '' | paste -sd ',' -
+}
+
+kwin_reload() {
+  command -v dbus-send >/dev/null 2>&1 || return 0
+  dbus-send --session --type=method_call --dest=org.kde.KWin /KWin org.kde.KWin.reconfigure >/dev/null 2>&1 || true
+}
+
+add_kwin_rule() {
+  kde_tools || return 0
+  mkdir -p "$(dirname -- "$KWIN_RULES")"
+  w() { "$KWRITE" --file "$KWIN_RULES" --group "$KWIN_RULE" --key "$1" "$2"; }
+  w Description "$NAME draws its own title bar" && w wmclass "$EXE_NAME" && w wmclassmatch 1 &&
+    w wmclasscomplete false && w noborder true && w noborderrule 2 || { say "note: could not add the KWin rule to $KWIN_RULES"; return 0; }
+  others=$(kwin_rules_without_ours)
+  list=${others:+"$others,"}$KWIN_RULE
+  "$KWRITE" --file "$KWIN_RULES" --group General --key rules "$list" &&
+    "$KWRITE" --file "$KWIN_RULES" --group General --key count "$(printf '%s' "$list" | tr ',' '\n' | grep -c .)" ||
+    say "note: could not add the KWin rule to $KWIN_RULES"
+  kwin_reload
+}
+
+remove_kwin_rule() {
+  [ -f "$KWIN_RULES" ] && kde_tools || return 0
+  grep -qF "[$KWIN_RULE]" "$KWIN_RULES" || return 0
+  for k in Description wmclass wmclassmatch wmclasscomplete noborder noborderrule; do
+    "$KWRITE" --file "$KWIN_RULES" --group "$KWIN_RULE" --key "$k" --delete || true
+  done
+  others=$(kwin_rules_without_ours)
+  if [ -n "$others" ]; then
+    "$KWRITE" --file "$KWIN_RULES" --group General --key rules "$others" || true
+  else
+    "$KWRITE" --file "$KWIN_RULES" --group General --key rules --delete || true
+  fi
+  "$KWRITE" --file "$KWIN_RULES" --group General --key count "$(printf '%s' "$others" | tr ',' '\n' | grep -c . || true)" || true
+  kwin_reload
+}
+
 remove_shell_integration() {
+  remove_kwin_rule
   rm -f -- "$BIN" "$DESKTOP"
   for n in $SIZES; do rm -f -- "$ICONS/${n}x$n/apps/docker-agent-desktop.png"; done
   # Pre-1.0.0 installs: their files beside the WebKit storage.
@@ -280,6 +337,7 @@ esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/`/\\`/g; s/\$/\\$/g; s
 printf '[Desktop Entry]\nType=Application\nName=Docker Agent\nComment=Desktop client for Docker Agent\nExec="%s" %%f\nIcon=docker-agent-desktop\nStartupWMClass=%s\nTerminal=false\nCategories=Development;Utility;\n' "$(esc "$EXE")" "$EXE_NAME" > "$DESKTOP.tmp"
 mv -f -- "$DESKTOP.tmp" "$DESKTOP"
 refresh_menus
+add_kwin_rule
 
 case ":${PATH:-}:" in *":$HOME/.local/bin:"*) ;; *) say "note: $HOME/.local/bin is not on PATH; start $NAME from the menu or add it to PATH." ;; esac
 say "DONE: installed $NAME $WANT ($BIN)"

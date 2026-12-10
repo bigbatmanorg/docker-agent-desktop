@@ -38,7 +38,7 @@ reproducible (sorted entries, owner 0, mtime of the last commit, `gzip -n`).
 | | Linux | Windows |
 | --- | --- | --- |
 | App | `~/.local/opt/docker-agent-desktop` (exe `docker-agent-desktop-app`) | `%LOCALAPPDATA%\Programs\Docker Agent Desktop` |
-| Launcher / menu | `~/.local/bin/docker-agent-desktop`, `~/.local/share/applications/docker-agent-desktop.desktop`, hicolor icons | Start-menu `Docker Agent.lnk`, `HKCU\…\Uninstall\DockerAgentDesktop` |
+| Launcher / menu | `~/.local/bin/docker-agent-desktop`, `~/.local/share/applications/docker-agent-desktop.desktop`, hicolor icons; with KDE's config tools present, a KWin rule `docker-agent-desktop-frame` in `~/.config/kwinrulesrc` (no KWin title bar for this app; removed on uninstall) | Start-menu `Docker Agent.lnk`, `HKCU\…\Uninstall\DockerAgentDesktop` |
 | Data (kept by uninstall) | `~/.docker-agent-desktop` | `%USERPROFILE%\.docker-agent-desktop` |
 | Window browser data | `~/.local/share/docker-agent-desktop-app` (WebKitGTK) | `%APPDATA%\docker-agent-desktop.exe` (WebView2) |
 

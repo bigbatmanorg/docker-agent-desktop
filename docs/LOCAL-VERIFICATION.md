@@ -51,7 +51,27 @@ Close (now 3 px, corners 6 px). Rejected: "no focus style on the window buttons"
 unreadable environment as X11 (the left and top grips would then do nothing there); page zoom is
 not used by the app, so `devicePixelRatio` scaling under zoom was not checked.
 
-Not verified: a real pointer on Wayland (the user's KDE Plasma session was not used); GNOME and
+KDE Plasma on Wayland (found on the user's desktop after 1.0.0 was installed): KWin drew its own
+title bar above the app's. A protocol log (`WAYLAND_DEBUG=client`) shows GTK asking KWin for a
+server-drawn frame when the window is created (`org_kde_kwin_server_decoration.request_mode(2)`);
+Neutralino turns decorations off only after the window is shown, which GTK cannot pass on to KWin.
+`GTK_CSD=1` and hiding and showing the window again did not help (probe screenshots). XWayland
+(`GDK_BACKEND=x11`) loses the frame but came up at the wrong size at 150 %. Decision (user,
+2026-12-10): the Linux installer adds a KWin window rule for this app only (`noborder`, forced,
+matched on the `docker-agent-desktop-app` class) through KDE's `kwriteconfig6`/`kwriteconfig5`,
+asks KWin to reload, and removes the rule on uninstall; without KDE's tools it writes nothing.
+
+| Check (KDE Wayland) | Status |
+| --- | --- |
+| `test/installer.test.ts`: the rule is added beside the user's own rules, once across updates, and only it is removed on uninstall (real `kwriteconfig6`; fails with the rule step turned off); nothing is written without KDE's tools | Verified: 2 passed |
+| Nested `kwin_wayland` (private config, Xvfb), app installed by the built installer: one title bar, the app's | Verified (screenshot) |
+| Same, real pointer through the nested KWin: drag, double click maximizes and restores, right-edge resize, Close exits ("shutdown: clean") | Verified |
+| `npm test` after the change | Verified: 872 passed, 110 skipped |
+
+Known limit, Wayland and X11: the first press after a title-bar drag is lost (WebKit still thinks
+the button is down), so a resize started right after a move needs a second press.
+
+Not verified: the user's own KDE Plasma Wayland session (only the nested KWin); GNOME and
 other window managers; Windows 10 and 11 desktop editions, Aero Snap and multiple monitors (the
 emulated maximize uses the work area of the screen the window is on). Known limits: sizes on
 Windows can drift by a pixel per resize at fractional scaling; on Windows, Win+arrow keys do not

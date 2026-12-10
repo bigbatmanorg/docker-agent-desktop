@@ -7,7 +7,7 @@
 // the app files there too, and 1.0.0 moves them to ~/.local/opt/docker-agent-desktop.
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -400,6 +400,56 @@ describe.runIf(linux)('install.sh', { timeout: 30_000 }, () => {
     for (const gone of [H.app, H.user, H.webkit, cache, H.bin]) expect(existsSync(gone)).toBe(false);
     expect(existsSync(other)).toBe(true);
     expect(existsSync(otherCache)).toBe(true);
+  });
+
+  // KDE Plasma on Wayland: a KWin rule turns off KWin's title bar for this app only (found on the
+  // user's desktop 2026-12-10). Uses KDE's own kwriteconfig, as the installer does.
+  it.runIf(existsSync('/usr/bin/kwriteconfig6') || existsSync('/usr/bin/kwriteconfig5'))(
+    'adds a KWin rule beside the user\'s own rules and removes only it on uninstall',
+    async () => {
+      releases['1.0.0'] = makeRelease('1.0.0');
+      const H = home();
+      const rules = join(H.h, '.config', 'kwinrulesrc');
+      mkdirSync(join(H.h, '.config'), { recursive: true });
+      const mine = '[General]\ncount=1\nrules=mine\n\n[mine]\nDescription=my rule\nwmclass=firefox\n';
+      writeFileSync(rules, mine);
+
+      expect((await sh(bootstrap('1.0.0'), H.h, [])).code).toBe(0);
+      expect((await sh(bootstrap('1.0.0'), H.h, [])).code).toBe(0); // an update adds nothing twice
+      const text = readFileSync(rules, 'utf8');
+      expect(text).toContain('count=2\n');
+      expect(text).toContain('rules=mine,docker-agent-desktop-frame\n');
+      expect(text).toContain('[mine]\nDescription=my rule\nwmclass=firefox\n');
+      const ours = text.slice(text.indexOf('[docker-agent-desktop-frame]'));
+      for (const line of ['noborder=true', 'noborderrule=2', 'wmclass=docker-agent-desktop-app', 'wmclassmatch=1']) {
+        expect(ours).toContain(`${line}\n`);
+      }
+
+      const r = await sh(H.bin, H.h, ['--uninstall']);
+      expect(r.code, r.err).toBe(0);
+      const after = readFileSync(rules, 'utf8');
+      expect(after).not.toContain('docker-agent-desktop');
+      expect(after).toContain('count=1\n');
+      expect(after).toContain('rules=mine\n');
+      expect(after).toContain('[mine]\nDescription=my rule\nwmclass=firefox\n');
+    },
+  );
+
+  it('writes no KWin rule where KDE is not installed', async () => {
+    releases['1.0.0'] = makeRelease('1.0.0');
+    const H = home();
+    // A PATH with every command of /usr/bin and /bin except KDE's config tools.
+    const path = tmp('install-path-');
+    for (const dir of ['/usr/bin', '/bin']) {
+      for (const n of readdirSync(dir)) {
+        if (/^k(write|read)config/.test(n) || existsSync(join(path, n))) continue;
+        symlinkSync(join(dir, n), join(path, n));
+      }
+    }
+    const r = await sh(bootstrap('1.0.0'), H.h, [], { PATH: path });
+    expect(r.code, r.err).toBe(0);
+    expect(existsSync(join(H.h, '.config', 'kwinrulesrc'))).toBe(false);
+    expect((await sh(H.bin, H.h, ['--uninstall'], { PATH: path })).code).toBe(0);
   });
 
   it('refuses to purge while a process runs from the data folder', async () => {
