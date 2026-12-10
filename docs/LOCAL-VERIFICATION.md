@@ -92,6 +92,45 @@ builder's allow list (it only stages, like the other staging tools).
 Found on the way: docker-agent v1.168.1 offers only `read_skill` for a local skill folder, not
 `read_skill_file`; the model reads reference files with the file tools (`docs/DOCKER-AGENT-FACTS.md`).
 
+### M6 independent review (fresh-context agent, read the plan and `git diff 8c88080..HEAD`)
+
+No blocker, no important finding. Ten minor findings:
+
+| # | Finding | Outcome |
+| --- | --- | --- |
+| 1 | The skill-folder copy opened each path again after the scan, so a file swapped for a link in between could be copied; SKILL.md was checked in the source, not in the copy | Fixed: the opened file must be the scanned file (`os.SameFile`), SKILL.md is checked in the copy; Go test with a same-size swap |
+| 2 | A `.git` folder would be copied (its config can run code when git runs there) | Fixed: `.git`, `.hg`, `.svn` are left out and named in the tool's answer; Go test |
+| 3 | Scripts lost their executable bit | Fixed: kept (0755) when the source had one; Go test |
+| 4 | The allow-listed tool's errors tell whether a path exists | Deferred (backlog): no content is returned; the user names the path |
+| 5 | "New chat here" for the same folder again did nothing after choosing another; a stale request could override the last folder | Fixed: one-shot request cleared when applied; test failed before the fix |
+| 6 | The Neutralino copy and move are exercised only by GUI runs | Accepted: covered by the Linux GUI check and the Windows GUI check of this release; unit and integration tests use Node's file functions |
+| 7 | A manifest `file` of `.` or `..` was accepted | Fixed: refused; unit test |
+| 8 | A comment named a test file that does not exist | Fixed |
+| 9 | The M2 GUI evidence did not show a chosen model | Not checked in the window: the chats used "Each agent's own"; choosing a model on the page is covered by component tests only |
+| 10 | A personal download path in `docs/PLAN-1.1.md` | Fixed |
+
+### M6 release gates (source of the 1.1.0 commit, after the review fixes)
+
+| Check | Result |
+| --- | --- |
+| `npm run build` (type check, release bundle, helper, package) | Verified |
+| `tsc --noEmit` | Verified |
+| `npm test` | Verified: 902 passed, 117 skipped (the integration files without a helper) |
+| Integration with the real helper and engine v1.168.1 (`DOCKER_AGENT_DESKTOP_BRIDGE`, `DOCKER_AGENT_DESKTOP_RUNTIME`) | Verified: 30 files, 117 of 117 |
+| `cd bridge && go test -count=1 ./...`; `go vet` Linux and Windows; scope check | Verified, all pass |
+| Go skill-folder tests on the Windows lab VM (cross-compiled) | Verified: 8 passed, 1 skipped (executable bit, not on Windows) |
+| The rest of the bridge Go tests on Windows | Not run with a Go toolchain there (the 8 lifecycle tests build a fake engine with `go`, which the VM does not have) |
+| Windows GUI check of the built 1.1.0 package (Windows Server 2022 lab VM, logged-on desktop, installed with `install.ps1` from the release folder, test profile, mock model over an SSH tunnel), UI Automation script: first start and provider setup; New chat page lists the three built-in agents; a team chat started from the page; Starred section; team Models section, coder set to `mock-model-2`, reload note, reload, staged `team.yaml` carries `model: "mock/mock-model-2"`; builder `stage_skill_folder` from a Windows path with spaces, Apply card with the file list, nothing written before Apply, Apply wrote 26 files hash-identical to the source, no temporary folder left; close ends the helper and engine | Verified, 18 of 18 checks; 7 screenshots read |
+| Linux GUI checks | Done per milestone (M1–M5 entries above) on earlier builds; not repeated on the final build. The review fixes are covered by unit, Go and integration tests on Linux and by the Windows GUI run |
+
+Found in the Windows GUI check, not changed by 1.1 (window code is unchanged since 1.0):
+
+- On a 150 % scaled screen (2291 × 1292) the window opens at (1058, 544) device pixels, so most of
+  it is past the right and bottom edges; the "center" placement uses device pixels for the screen and
+  scaled pixels for the window. Backlog for a fix after 1.1.0.
+- The first start's Chrome for Testing download (about 680 MB, Browser toolset) keeps running after
+  the window closes and finished on its own. Existing 1.0 behaviour.
+
 ## Frameless window (2026-12-10)
 
 The system title bar is gone (`borderless` in `neutralino.config.json`). The app draws its own bar
