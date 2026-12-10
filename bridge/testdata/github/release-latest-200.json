@@ -1,0 +1,9 @@
+{
+  "html_url": "https://github.com/docker/docker-agent/releases/tag/v1.170.1",
+  "tag_name": "v1.170.1",
+  "name": "v1.170.1",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-04T15:03:36Z",
+  "body": "This release adds a festive snow animation to the startup banner during December and fixes OpenAI error messages to include the request ID for easier debugging.\n\n## What's New\n- Adds a snow animation to the startup banner chat pane from December 1\u201326, with falling flakes and a growing drift along th"
+}

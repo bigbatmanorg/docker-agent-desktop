@@ -1,0 +1,14 @@
+agents:
+  root:
+    model: auto
+    description: Todo test agent
+    instruction: You are a test agent.
+    sub_agents: [helper]
+    toolsets:
+      - type: todo
+  helper:
+    model: auto
+    description: Todo test helper
+    instruction: You are a test helper.
+    toolsets:
+      - type: todo

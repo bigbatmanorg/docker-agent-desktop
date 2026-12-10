@@ -1,0 +1,6 @@
+root = Stack([title, tbl])
+title = TextContent("Top **languages**", "large-heavy")
+tbl = Table([Col("Language", langs), Col("Users (M)", users, "number"), Col("State", states)])
+langs = ["Python", "JavaScript", "Go"]
+users = [15.7, 14.2, 5.2]
+states = [Tag("stable", null, "sm", "success"), Tag("stable", null, "sm", "success"), Tag("rising", null, "sm", "info")]

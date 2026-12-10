@@ -1,0 +1,17 @@
+{
+  "tag": "v1.168.1",
+  "assets": {
+    "linux_x64": {
+      "name": "docker-agent-linux-amd64",
+      "url": "https://github.com/docker/docker-agent/releases/download/v1.168.1/docker-agent-linux-amd64",
+      "sha256": "f5a9034ea619a93c6b29acaee981e7c37098a877241fbb439e660a92f4f65f1c",
+      "size": 162372904
+    },
+    "win_x64": {
+      "name": "docker-agent-windows-amd64.exe",
+      "url": "https://github.com/docker/docker-agent/releases/download/v1.168.1/docker-agent-windows-amd64.exe",
+      "sha256": "3b8d1be12d5fdd746271baa068c2df6227e857a0c76b1d63f3db08be3d547475",
+      "size": 140083752
+    }
+  }
+}

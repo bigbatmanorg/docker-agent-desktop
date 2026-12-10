@@ -1,0 +1,14 @@
+agents:
+  root:
+    model: auto
+    description: Test agent
+    instruction: You are a test agent.
+    sub_agents: [helper]
+    toolsets:
+      - type: filesystem
+      - type: shell
+      - type: user_prompt
+  helper:
+    model: auto
+    description: Test helper
+    instruction: You are a test helper.

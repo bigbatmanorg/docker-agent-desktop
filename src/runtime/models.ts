@@ -1,0 +1,90 @@
+// Model choice per chat (roadmap 0.3 milestone 2, several providers since 0.5 milestone 2): what
+// "Default" means for the providers in settings, and how a typed model name becomes a model
+// reference for the run request.
+import type { SafetyPolicy } from '../sdk/index.ts';
+import { parseDefaultModel, providerRemoved, refProvider, type ProviderSettings } from './providers.ts';
+
+/** The reference DOCKER_AGENT_DEFAULT_MODEL is set to, or null (docker-agent chooses). */
+export function defaultModelRef(s: ProviderSettings): string | null {
+  return s.defaultModel;
+}
+
+/** "Default (<name>)" label: the default model's name. */
+export function defaultModelName(s: ProviderSettings): string {
+  return s.defaultModel ? modelLabel(s.defaultModel) : 'chosen by docker-agent';
+}
+
+/**
+ * A typed model: "provider/name" is used as is; a bare name gets the prefix of the default
+ * model's provider, else of the first custom or catalog provider. Returns null for text that
+ * cannot be a model reference.
+ */
+export function modelRefFromInput(input: string, s: ProviderSettings): string | null {
+  const t = input.trim();
+  if (!t || /\s/.test(t) || !/^[\w./:@+-]{1,200}$/.test(t)) return null;
+  if (t.includes('/')) return t;
+  const id = (s.defaultModel ? refProvider(s.defaultModel) : '') || s.providers.find((p) => p.kind !== 'environment')?.id;
+  return id ? `${id}/${t}` : null;
+}
+
+/** settings.json `agentModels` (0.5 milestone 3): agent name -> model ref. */
+export type AgentModels = Record<string, string>;
+
+/** The valid entries of an `agentModels` value. */
+export function parseAgentModels(v: unknown): AgentModels {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+  const out: AgentModels = {};
+  for (const [agent, ref] of Object.entries(v as Record<string, unknown>)) {
+    const r = parseDefaultModel(ref);
+    if (agent && r) out[agent] = r;
+  }
+  return out;
+}
+
+/** An agent's own default model; null when it has none or its provider was removed. */
+export function agentModel(agent: string, s: ProviderSettings & { agentModels?: AgentModels }): string | null {
+  const ref = s.agentModels?.[agent];
+  return ref && !providerRemoved(ref, s) ? ref : null;
+}
+
+/**
+ * The model a new chat stores when it is created (docs/ARCHITECTURE.md): the model chosen in the
+ * "+" picker (null = the default model), else the agent's model, else null (the default model).
+ * A chat keeps it afterwards, so changing the agent's model does not change existing chats; the
+ * run sends the chat's model (an empty one leaves docker-agent on DOCKER_AGENT_DEFAULT_MODEL).
+ */
+export function newChatModel(picked: string | null | undefined, agent: string, s: ProviderSettings & { agentModels?: AgentModels }): string | null {
+  if (picked !== undefined) return picked;
+  return agentModel(agent, s);
+}
+
+/** The model a run of a chat uses: the chat's own choice, else the agent's model, else the default. */
+export function effectiveModel(chatModel: string | null, agent: string, s: ProviderSettings & { agentModels?: AgentModels }): string | null {
+  return chatModel ?? agentModel(agent, s) ?? s.defaultModel;
+}
+
+/** The model name part of a reference, for display. */
+export const modelLabel = (ref: string) => ref.slice(ref.indexOf('/') + 1) || ref;
+
+/**
+ * docker-agent's safety policies (pkg/session/session.go, pkg/runtime/toolexec/permissions.go;
+ * checked against the mock in test/integration/composer.test.ts). '' is the policy of a chat that
+ * never chose one.
+ */
+export const POLICIES: { value: SafetyPolicy | ''; label: string; description: string }[] = [
+  { value: 'strict', label: 'Ask for everything', description: 'Every tool call waits for your approval, also reading files.' },
+  { value: '', label: 'Ask before changes', description: 'Read-only tools run; writes, commands and other tools wait for your approval.' },
+  { value: 'balanced', label: 'Allow safe commands', description: 'Read-only tools and commands docker-agent classifies as safe run; the rest asks.' },
+  { value: 'restricted', label: 'Safe only, never ask', description: 'Read-only tools and safe commands run; everything else is refused without asking.' },
+  { value: 'autonomous', label: 'Allow everything', description: 'Every tool call runs without asking, including writes and shell commands.' },
+];
+
+/** The effective policy of a session: a chat that never chose one but has auto-approve on is autonomous. */
+export function sessionPolicy(s: { safety_policy?: string; tools_approved?: boolean } | null): SafetyPolicy | '' {
+  const p = s?.safety_policy ?? '';
+  if (!p) return s?.tools_approved ? 'autonomous' : '';
+  // Legacy values as docker-agent normalises them; anything unknown counts as strict.
+  if (p === 'unsafe') return 'autonomous';
+  if (p === 'safer' || p === 'safe-auto') return 'balanced';
+  return POLICIES.some((x) => x.value === p) ? (p as SafetyPolicy) : 'strict';
+}

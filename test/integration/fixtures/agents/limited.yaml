@@ -1,0 +1,8 @@
+agents:
+  root:
+    model: auto
+    description: Test agent with a step limit of 1
+    instruction: You are a test agent.
+    max_iterations: 1
+    toolsets:
+      - type: filesystem

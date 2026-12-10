@@ -1,0 +1,14 @@
+node_modules/
+/bin/
+/dist/
+/resources/js/main.js
+/resources/js/main.js.map
+.storage/
+*.log
+.tmp/
+.work/
+/resources/bridge.lock.json
+/resources/styles.css
+/bridge/docker-agent-desktop-bridge
+
+/resources/bridge/

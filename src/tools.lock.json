@@ -1,0 +1,40 @@
+{
+  "agent-browser": {
+    "tag": "v0.45.0",
+    "assets": {
+      "linux_x64": {
+        "name": "agent-browser",
+        "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.0/agent-browser-linux-x64",
+        "sha256": "5eff2baaabb337ec728e4571ccfb228ad1fb6babce529fcaf7a6062fcdec6087",
+        "extract": "",
+        "program": "agent-browser"
+      },
+      "win_x64": {
+        "name": "agent-browser.exe",
+        "url": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.0/agent-browser-win32-x64.exe",
+        "sha256": "191a4a04bed6fbecc0260eb0fe73f1ab3779a9595bb74e414606b4f57a0ff120",
+        "extract": "",
+        "program": "agent-browser.exe"
+      }
+    }
+  },
+  "agent-desktop": {
+    "tag": "v1.4.0",
+    "assets": {
+      "linux_x64": {
+        "name": "agent-desktop-v1.4.0-x86_64-unknown-linux-gnu.tar.gz",
+        "url": "https://github.com/vercel-labs/agent-desktop/releases/download/v1.4.0/agent-desktop-v1.4.0-x86_64-unknown-linux-gnu.tar.gz",
+        "sha256": "f602cc8c33374a99bdb03d9af3ebe1abc36b0216d18c6914cb780960139cf6f3",
+        "extract": "agent-desktop,agent-desktop-linux-clipboard-owner",
+        "program": "agent-desktop"
+      },
+      "win_x64": {
+        "name": "agent-desktop-v1.4.0-x86_64-pc-windows-msvc.tar.gz",
+        "url": "https://github.com/vercel-labs/agent-desktop/releases/download/v1.4.0/agent-desktop-v1.4.0-x86_64-pc-windows-msvc.tar.gz",
+        "sha256": "d06458d3780ff3e39816940d863e3e81cb3b5150ce35d9da482b36f0f832dcad",
+        "extract": "agent-desktop.exe",
+        "program": "agent-desktop.exe"
+      }
+    }
+  }
+}

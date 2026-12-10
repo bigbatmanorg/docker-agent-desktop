@@ -1,0 +1,42 @@
+# Docker Agent built-in agent: the builder (roadmap 0.8 milestones 16 and 17). It creates and changes the
+# user's agents, teams, skills, MCP servers from a conversation. It cannot write
+# any of them itself: its tools (Docker Agent's `docker-agent-desktop-mcp agent-tools` server) check and stage each change,
+# and the user applies them with the Apply card when the turn ends.
+#
+# `model: auto` resolves to the provider and model chosen in Docker Agent's settings.
+agents:
+  root:
+    model: auto
+    description: Builds and maintains your agents, teams, skills, MCP servers
+    instruction_file: [_desktop/builder.md]
+    add_date: true
+    # Instruction files (roadmap 0.8 milestone 24), as for the other built-in agents.
+    hooks:
+      turn_start:
+        - type: command
+          command: docker-agent-desktop-mcp instructions
+          timeout: 10
+    toolsets:
+      - type: mcp
+        command: docker-agent-desktop-mcp
+        args: [agent-tools]
+      - type: fetch
+
+# The builder's tools read, or stage changes that reach nothing until the user clicks Apply, so
+# they run without asking (decided by the user on 2026-12-04). try_tool runs code and asks;
+# fetch asks.
+permissions:
+  allow:
+    - list_agents
+    - read_agent
+    - stage_agent
+    - delete_agent
+    - list_staged
+    - unstage
+    - list_skills
+    - read_skill
+    - stage_skill
+    - list_chats
+    - read_chat
+    - need_secret
+    - stage_instruction

@@ -1,0 +1,8 @@
+root = Stack([bar, line, pie, hbar, area, radar])
+bar = BarChart(months, [Series("Product A", [120, 150, 180]), Series("Product B", [90, null, 140])], "grouped", "Month", "Sales")
+line = LineChart(months, [Series("Visits", [10, 30, 20])], "natural")
+pie = PieChart(["Low", "Medium", "High"], [5, 3, 1], "donut")
+hbar = HorizontalBarChart(["A very long category name", "Short"], [Series("Score", [8, 3])])
+area = AreaChart(months, [Series("Load", [1, 4, 2])], "step")
+radar = RadarChart(["Speed", "Cost", "Ease"], [Series("X", [3, 2, 5]), Series("Y", [4, 4, 1])])
+months = ["Oct", "Nov", "Dec"]

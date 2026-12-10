@@ -1,0 +1,21 @@
+{
+  "package": "@docker/docker-agent-ts-sdk",
+  "version": "1.168.1",
+  "reproducedFrom": {
+    "repository": "docker/docker-agent",
+    "tag": "v1.168.1",
+    "commit": "6f93799a04619455484b149094dfbda518adaa1c",
+    "directory": "sdk/typescript"
+  },
+  "reason": "GitHub Packages registry requires read:packages token; reproduced per AGENTS.md from the matching tag using upstream build workflow (tsc -p tsconfig.build.json).",
+  "license": "Apache-2.0",
+  "modifications": [
+    "package.json: version set from 0.0.0-dev to tag version (upstream release workflow does the same); publishConfig/prepack/test scripts and @types/node devDependency removed (tests not shipped)."
+  ],
+  "hashes": {
+    "src/": "a345dcf7cfdcc3817507f8bba9f7537b920e415987e40fc0bebca2e943303412",
+    "schemas/": "39f9863dbd64a7cf543515ef8d8a835be645dd8171a6688b9d31490840a91bc5",
+    "schemas/docker-agent.schema.json": "3d9662667e445a81ad874a3ae9d2c2bd83c6e4437d6ad350303e850db5392ec8",
+    "schemas/tool-args.schema.json": "7152633fba51c88ca2f420acfba44fab0f523ab2447d00f7e34dc66f879d3344"
+  }
+}

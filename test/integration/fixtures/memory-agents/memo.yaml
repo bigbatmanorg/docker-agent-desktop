@@ -1,0 +1,10 @@
+agents:
+  root:
+    model: auto
+    description: Memory test agent
+    instruction: You are a test agent.
+    toolsets:
+      - type: memory
+        path: ${env.DOCKER_AGENT_DESKTOP_MEMORY_DB}
+permissions:
+  allow: [add_memory, update_memory]

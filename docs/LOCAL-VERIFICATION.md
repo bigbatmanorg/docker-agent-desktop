@@ -1,0 +1,335 @@
+# Local verification ledger
+
+Status on 2026-12-09: the package in `dist/release` was built, installed and checked in the real application window on Linux x86_64 (test profile, Xvfb) and on Windows Server 2022 x86_64 (lab VM, interactive desktop session). The source is pushed to the private GitHub repository `docker-agent-desktop` (branch `main`). No release was published and no GitHub Actions ran.
+
+Second pass, same day: the background service is wired into the desktop (opt-in), and the desktop can use the Docker Agent CLI configuration read-only (opt-in). Both were checked in the built app on the real KDE Plasma Wayland session with a real model behind the existing LiteLLM gateway; see "Background service and shared CLI configuration".
+
+Third pass, 2026-12-10: clean-up and the final checks on three machines with a real model (see "Final pass"). The updater, the legacy script tools and the old planning documents were removed, and the old abbreviated product name was replaced by "Docker Agent" everywhere.
+
+Status words: **Verified** (ran, result seen), **Not run**, **Partial**, **Not applicable**.
+
+## Frameless window (2026-12-10)
+
+The system title bar is gone (`borderless` in `neutralino.config.json`). The app draws its own bar
+(`src/ui/TitleBar.tsx`: icon, name, Minimize, Maximize/Restore, Close) and resize grips; the
+platform details are in `src/platform/window.ts`. Close goes through the app, so a running turn
+still asks first. The bar sits outside the app's error screen, so a failed screen can still be
+moved and closed. The sidebar no longer repeats the app's name.
+
+Findings from the probes that shaped it (Neutralino 6.11):
+
+- Linux: a borderless window has no resize edges; `setSize` works; `move` and `getPosition` work on
+  X11 only, so on Wayland the app offers only the right, bottom and corner edges.
+- Windows: no resize edges either. `setSize` with `resizable: true` adds a thick frame that draws a
+  white strip above the page, so the app passes `resizable: false`. The native maximize of a window
+  without a caption covers the taskbar, so Maximize fills the screen's work area instead; dragging
+  that window restores it under the pointer. Window calls there use device pixels.
+- The library's `setSize` reads `window.getSize` first and never settles when that call is not
+  allowed; the allow list has it, and a test pins every window call against the allow list.
+- After a window-manager drag the page never sees the release, so the next press is lost and only
+  its release arrives. The bar counts that release toward a double click, and it follows the
+  pointer on the window instead of capturing it (with capture, the next click went to the bar).
+
+| Check | Result |
+| --- | --- |
+| `test/titlebar.test.tsx` (buttons, close through the app, controls kept on the error screen, drag start, double and triple click, a lone release only after a drag, edges per platform, release before the position is known, minimum size, Windows maximize/restore/drag-restore, a failed or outside-changed Windows maximize, allow list) | Verified: 25 passed |
+| `npm run typecheck`; `npm test`; `npm run check:scope` | Verified: 870 passed, 110 skipped (integration files without a helper) |
+| Integration with the built helper and engine v1.168.1 | Verified: 110 of 110 passed |
+| Linux, installed build, KWin X11 on a private Xvfb display | Verified: drag (also a quick flick off the bar), all eight edges (left and top keep the opposite edge fixed), the 400 × 300 minimum, double click maximizes and restores (also right after a drag), a triple click toggles once, Maximize/Restore/Minimize buttons, a button click right after a drag, Close exits cleanly, light and dark chat screen, no grips while maximized |
+| Windows Server 2022, installed-build zip, desktop session at 150 % scaling, real mouse input | Verified: drag, Maximize fills the work area with the taskbar visible, a button click right after a drag, dragging the maximized window restores it under the pointer, double click maximizes and restores, all edges, the minimum width, Minimize and restore, Close exits with code 0, no white strip |
+| Linux Wayland (virtual KWin session) | Partial: maximize, unmaximize and `setSize` work through the API; `move` does not (expected). Dragging and the grips were not tried with a real pointer on Wayland |
+
+Independent review (fresh-context agent, read-only) found no blockers. Fixed: the title bar was
+inside the error boundary (a failed screen left a window that could not be moved or closed); a
+quick press on the left or top edge could leave a resize armed that fired on hover; the Windows
+maximize state could go stale (now set only after the window is placed, and dropped when the
+window no longer fills the work area); the maximized state was read three times per resize event
+and an error from one reader was dropped; a release on the bar from a press elsewhere counted as
+half a double click; resizes were not serialized; the grips were 4 px and covered the corner of
+Close (now 3 px, corners 6 px). Rejected: "no focus style on the window buttons" (the app-wide
+`:focus-visible` outline in `src/ui/styles.css` applies). Deferred: Wayland detection treats an
+unreadable environment as X11 (the left and top grips would then do nothing there); page zoom is
+not used by the app, so `devicePixelRatio` scaling under zoom was not checked.
+
+Not verified: a real pointer on Wayland (the user's KDE Plasma session was not used); GNOME and
+other window managers; Windows 10 and 11 desktop editions, Aero Snap and multiple monitors (the
+emulated maximize uses the work area of the screen the window is on). Known limits: sizes on
+Windows can drift by a pixel per resize at fractional scaling; on Windows, Win+arrow keys do not
+snap the window (Windows does not snap a window without a caption; tried on the VM); dragging to
+a screen edge was not tried.
+
+## Distribution (2026-12-10, `docs/DISTRIBUTION-PLAN.md`)
+
+Source: `cf05de1` plus the uncommitted distribution work, committed together with this section. Test
+releases 1.0.0 and 1.0.1 were built with `npm run build` and served by a local fake GitHub on
+`127.0.0.1` (`DOCKER_AGENT_DESKTOP_RELEASE_BASE`/`_API`); Windows reached it through an SSH reverse
+tunnel. Real GitHub was not used: nothing is published yet.
+
+### Automated gates (final source)
+
+| Check | Result |
+| --- | --- |
+| `npm run typecheck`, `npm run check:scope` | Verified, clean |
+| `npx vitest run` | Verified: 840 passed, 110 skipped (the integration files without a built helper) |
+| Integration with the built helper and engine (`DOCKER_AGENT_DESKTOP_BRIDGE`, `DOCKER_AGENT_DESKTOP_RUNTIME`) | Verified: 110 of 110 passed, including `test/integration/updates.test.ts` (real helper against a fake GitHub; real installer swap with READY and DONE; the service checks once) |
+| `go test ./...`; `-race` on the update tests; `go vet` Linux and Windows | Verified, all pass |
+| Go update tests built for Windows and run on the Windows lab VM (twice; again after the review fixes) | Verified: all pass, including the new `TestUpdateStartRunsThePowerShellInstallerWithOutput`, which failed on the same VM with the old launch flags |
+| `npm run build` | Verified; 5 assets, `SHA256SUMS` matches; the Linux archive is reproducible (same SHA-256 from two builds) |
+
+### Linux (Debian 13, private Xvfb display and HOME)
+
+| Check | Result |
+| --- | --- |
+| `curl … /install.sh \| sh` from the fake GitHub: app in `~/.local/opt/docker-agent-desktop`, launcher, menu entry, hicolor icons, `install-info.json` | Verified |
+| Window icon (`_NET_WM_ICON`, 256 px) equals `resources/icons/appIcon.png` pixel for pixel; `WM_CLASS` matches `StartupWMClass` | Verified |
+| About: "Up to date", "failed: GitHub answered HTTP 500", "Update check is off" (setting saved as `updates.check: false`), "Version 1.0.1 is available" with **Update to 1.0.1…** | Verified (screenshots read) |
+| Sidebar notice and dialog with the rendered release notes and four buttons | Verified |
+| A second window open: the update fails before the window closes, with the installer's message; **Try again** after closing it works | Verified |
+| **Update and restart** 1.0.0 → 1.0.1: READY, window closed, swap, DONE, relaunch; About shows 1.0.1 and helper 1.0.1; chat and settings kept | Verified |
+| `docker-agent-desktop --uninstall` keeps data; `--purge` without a terminal refuses; `--purge --yes` removes app, data, WebKit and cache folders, menu entry and icons | Verified |
+
+### Windows Server 2022 (lab VM, PowerShell 5.1, logged-on desktop, UI Automation)
+
+| Check | Result |
+| --- | --- |
+| `irm … /install.ps1 \| iex` (fake GitHub): files, `install-info.json`, Start-menu shortcut with the exe icon, uninstall entry (name, version, publisher bigbatman.org, icon, size) | Verified |
+| Exe metadata: product "Docker Agent", company bigbatman.org, MIT copyright line; embedded icon is the new icon; title bar shows it | Verified |
+| Installing the same version again (in-place update) | Verified |
+| Notice, dialog, **Update and restart** 1.0.0 → 1.0.1: READY, window closed, swap, DONE, relaunch, registry version 1.0.1, data and log kept, About "Up to date" | Verified (after the fix below) |
+| The uninstall entry's command (as "Installed apps" runs it): app, shortcut and entry removed, data kept, no temporary copy left | Verified |
+| Purge with the scriptblock form (`-Purge -Yes`): app, data home and the WebView2 folder `%APPDATA%\docker-agent-desktop.exe` (160 MB) removed | Verified (source installer, before it was rebuilt into the package) |
+
+### Defects found and fixed
+
+- The helper's `update-check` reply carried schema 0 (only the saved file had schema 1), so the window
+  ignored it and showed "latest release unknown". Go and integration tests now check the printed state.
+- **Try again** after a failed update did nothing (the store refused while the failed attempt was still
+  recorded). Component test added.
+- Windows: the installer was started with `DETACHED_PROCESS`; Windows PowerShell 5.1 with no console exits
+  without running, so the update never started. It now gets a hidden console (`CREATE_NO_WINDOW`).
+  Windows Go test added; it failed with the old flags on the lab VM.
+- Windows purge left the WebView2 data folder (160 MB). Purge now lists and removes it.
+- The installer built a GTK icon cache in the user's own icon folder, which could hide other apps'
+  icons; it now only touches the folder. Installer messages listed pids with a trailing space.
+
+### Independent review (fresh-context agent, read the spec and the diff)
+
+No blockers. Each finding, with what was done:
+
+| Finding | Severity | Outcome |
+| --- | --- | --- |
+| Installer test prompted on `/dev/tty` when run from a terminal, and timed out under parallel load | important | Fixed: the test runs the installer in a new session (as the app does) with a 30 s case limit; passes under `script` (pseudo-terminal) |
+| `RELEASE_BASE`/`_API` overrides accepted `http://127.0.0.1:1@other.host/` and `…/<repo>/../other/…` | important | Fixed in `install.sh`, `install.ps1` and the helper (no user part, `..`, query, escapes); tests on Linux, checked on Windows |
+| Dialog stuck in "ready" when closing the window failed | minor | Fixed: shows why and lets the dialog close; component test |
+| A second installer could start after the window stopped waiting | minor | Fixed: `update-start` refuses while its last installer (`updates/installer.pid`, ≤ 30 min) runs; Go test |
+| An error shown in the window was reported again at the next start, with "previous version is still installed" | minor | Fixed: the log is retired once shown; the start message says which version runs |
+| `install.sh` stopped by a signal mid-swap left no app; a failed log move stopped it after the swap | minor | Fixed: the exit handler puts the old folder back; log moves cannot stop it (both installers); signal test |
+| Purge trusted any `DOCKER_AGENT_DESKTOP_HOME` | minor | Fixed: must be absolute, without `.`/`..`, not the home folder, `/` or a drive root; tests on Linux, checked on Windows |
+| Service lock: `release()` could remove a lock another service had taken over | minor | Fixed: only the owner's token is removed; Go test. Two services that both see a stale lock can still both check once (accepted: one extra request) |
+| A failed check counted as a check for a day | minor | Fixed: retried after an hour (service and window); tests |
+| Services started before the update did not get `updateHome` | minor | Fixed: it is part of the config comparison, so the service is restarted when no run is open; test |
+| Test name claimed the relaunch; release gate skipped the update integration tests; misplaced comment | minor | Fixed: renamed (relaunch is covered by the GUI checks), `npm run release` runs `test/integration/updates.test.ts` with the built helper, comment moved |
+| Release notes cut inside a character | backlog | Fixed; Go test |
+| No purge in Windows "Installed apps"; an uninstall error closes with its window | backlog | Deferred: purge stays a command (README) |
+| `.old.*`/`.new.*` folders left by a crash (power loss) are never removed | minor | Deferred: removing them safely needs to know no other installer runs; they only take disk space |
+
+### Not verified
+
+- Real GitHub: the one-line commands, the API check and an update between two published releases (M7,
+  after publishing). The fake server answers like the trimmed real reply in `bridge/testdata/github/`.
+- The background service's daily check in the installed app (integration test only); Windows 10/11
+  desktop editions; SmartScreen; a machine without WebView2; `--purge` typed confirmation on a real
+  terminal (the no-terminal refusal and `--yes` were checked); KDE/GNOME menu icon in a real session.
+- docker-agent itself writes `~/.config/cagent/.cagent_first_run`; purge leaves it, because that folder
+  belongs to the Docker Agent CLI.
+
+## Final pass (2026-12-10)
+Package from `npm run build` on commit `b9745c1` (Windows checks; the Linux checks ran on the build of `5a5c057`, which differs only in the Windows download retry). Model: `qwen4-low` behind the LAN LiteLLM gateway, set up in the app's own provider screen (Custom endpoint) on every machine. The key was kept in a private 0600 file outside the repository and deleted from the test machines afterwards.
+
+### Automated gates (on `5a5c057`, Go also on `b9745c1`)
+| Gate | Result |
+| --- | --- |
+| `npx tsc --noEmit -p .` | Verified, 0 errors |
+| `npx vitest run` | Verified: 87 files passed, 27 skipped (integration, run separately); 788 tests passed, 0 failed (final run, with the installer test) |
+| Integration, real helper and engine v1.168.1, mock model | Verified: 27 files, 106 tests passed |
+| `cd bridge && go test -count=1 ./...`; `go vet` for linux and windows | Verified, all pass |
+| `npm run check:scope`, `npm run build` | Verified |
+
+### Development machine (Debian 13, private Xvfb display and HOME, installed with `install.sh`)
+| Workflow | Result |
+| --- | --- |
+| Provider setup with the gateway: Test lists 7 models; key only in the 0600 `.env` | Verified |
+| New chat in 2 clicks; `write_file` only after approval; title generated | Verified |
+| OpenUI table rendered from the real model's answer | Verified (screenshot) |
+| Esc stops a turn; close leaves no process; reopen keeps the history | Verified |
+| Project `docker-agent.yaml`: trust prompt, then a relative prompt file reached the model (the reply ended with the word it asked for) | Verified |
+| Git: changed-files list and diff view | Verified, after the fixes below |
+| Background service: a follow-up queued while a run worked was executed after it | Verified (`steer.txt` written) |
+| Background service killed with SIGKILL mid-command: chat shows the disconnect, run recorded `interrupted`, prompt stored once, nothing resubmitted; Restart starts a new service, which stops the dead service's left-over shell command | Verified (log: `stopped 2 process(es) left running by the previous service`; the command's output file never appeared) |
+| Window closed during a two-step run: the service went on, waited for the second approval with no window, Runs view showed it, Open chat attached, approval completed the run | Verified |
+
+### Second Linux machine (Debian 13 with KDE, nothing installed before; private Xvfb display and HOME)
+Clean install from the package, first start, engine download, provider setup with the gateway (7 models), new chat, approval (no file before it), file written, turn finished, close stops helper and engine, reopen shows the history: 11 of 11 checks Verified. Test folder and key deleted afterwards.
+
+### Windows Server 2022 (lab VM, logged-on desktop, driven through UI Automation)
+| Workflow | Result |
+| --- | --- |
+| `install.ps1`; first start; provider setup with the gateway: model list found; key only in `.env` | Verified |
+| New chat, approval card, no file before approval, file written after it, turn `finished` | Verified |
+| Close stops helper and engine | Verified (recorded PIDs gone) |
+| `install.ps1 -Uninstall`, install the new build: data kept, chat history shown | Verified |
+| Computer-use tool `agent-desktop` downloaded on first start | Failed on the first build (sharing violation on rename), Verified after the fix below |
+| Background service, app started from the Start-menu shortcut: service detached; window closed during a two-step run; run went on and waited for approval with no window; service still running; reopened window showed "waiting for you"; Runs view, Open chat, approve: run `completed`; service outlived the window again | Verified (screenshots) |
+| Uninstall, then test data, copied data home and key deleted; the old install of the earlier product untouched | Verified |
+
+### Defects found and fixed in the final pass
+Each has a test that failed before the fix.
+- A background service killed with SIGKILL left its docker-agent's shell commands running; one wrote a file two minutes after the run was marked interrupted. The engine of a service now carries a marker with its session database; the next service for that database stops the dead service's leftover processes that carry it (Linux; on Windows the helper's job object already ends them). Go tests `TestSweepServiceLeftovers`, `TestEngineEnvServiceMarker`.
+- A folder inside a larger git repository listed every change of the repository as its own ("7 files changed" for a folder with none). `status` and `numstat` now cover the folder only (`TestGitStatusOfASubfolder`).
+- The changed-files list ran off the window's right edge (component test).
+- Linux installer: another, older application keeps its data in `~/.local/share/docker-agent-desktop`, the folder `install.sh` used for the app. On the development machine the install was refused, `--uninstall` would have deleted that application's data, and WebKit (which keeps a window's storage in `$XDG_DATA_HOME/<executable name>`) would have shared it. The app is now installed as `~/.local/share/docker-agent-desktop-app/docker-agent-desktop-app` (launcher and menu entry unchanged, `StartupWMClass` added); its WebKit data and cache follow that name (`test/installer.test.ts`; the real-model flow passed 11 of 11 again on the rebuilt package). A test install made with an earlier package is removed with that package's own `install.sh --uninstall`.
+- Windows: the first-start download of `agent-desktop` failed with "The process cannot access the file because it is being used by another process", so computer use was missing until the next start. The final rename of a downloaded or extracted file now retries sharing violations for up to 5 s, as Go's `cmd/go/internal/robustio` does (`TestRenameRetriesTransientErrors`).
+
+### Seen once, not reproduced
+- Windows, first start after an upgrade, while the test script was walking the window's accessibility tree: the folder's runtime stayed "starting" for over 5 minutes. Agent staging had created its folder and written nothing into it, and no error was shown. Closing and starting again worked at once (the stale staging folder was removed automatically). Six more starts, three of them first starts after deleting the extracted helper, did not reproduce it, but those six ran while an earlier window was still open, so they are weak evidence. If it happens in daily use: close the window, start again, and keep `docker-agent-desktop.log`.
+
+## Environment
+- Linux x86_64 (Debian, kernel 6.12), Node 22.23.5 and Go 1.24.4 at build time only.
+- Engine: upstream `docker-agent` v1.168.1, pinned and SHA-256-checked by the helper on download.
+- Model, first pass: local mock model server (`scripts/mock-model.mjs`) on loopback. Second pass: integration tests still use the mock model; the desktop checks used the user's own Docker Agent CLI configuration, whose default model is a local Qwen model served through a LiteLLM gateway on the LAN. Its key stayed in that configuration's `.env` and was never read by the agent doing the checks.
+- GUI checks, first pass: a private Xvfb display (X11) with a private HOME under `.work/gui`, driven with xdotool. Second pass: the real KDE Plasma 6 Wayland session (native Wayland window), test data home `DOCKER_AGENT_DESKTOP_HOME=.work/kde/home`, the app started in its own `systemd-run --user --scope` unit the way KDE starts apps, driven with ydotool. The pointer was placed with a closed loop through KWin's cursor position, the window was placed with a KWin script, and every state was checked through a `spectacle` screenshot (`.work/kde/shots`, scratch).
+
+## Automated gates (second pass, last run on the final source)
+| Gate | Command | Result |
+| --- | --- | --- |
+| Typecheck | `npx tsc --noEmit -p .` | Verified, 0 errors |
+| Unit and component tests | `npx vitest run` | Verified: 90 files passed, 27 skipped (integration files, run separately); 804 tests passed, 0 failed, 106 skipped |
+| Integration (real engine v1.168.1, real helper, mock model) | `DOCKER_AGENT_DESKTOP_BRIDGE=dist/bridge/docker-agent-desktop-bridge-linux_x64 DOCKER_AGENT_DESKTOP_RUNTIME=… npx vitest run test/integration` | Verified: 27 files, 106 tests passed, 0 failed (22.7 s) |
+| Go helper | `cd bridge && go test -count=1 ./...` | Verified: both packages pass; `bridge/managed` also with `-race` |
+| Go, Windows target | `GOOS=windows go vet ./...` | Verified, clean (compile and vet only; not run on Windows in this pass) |
+| Scope check | `npm run check:scope` | Verified: no cloud workflow, no Canvas or app generation, no script-tool routes |
+| Package | `npm run build` | Verified, exit 0; output in `dist/release` with `SHA256SUMS` |
+
+First pass (for reference): 86 unit files, 755 tests passed; integration 26 files, 102 tests passed.
+
+The integration suite covers: chat send, stream and cancel; tool approvals; MCP; skills; memory; OpenUI; git diff and history; branch and edit; search; attachments (composer); todos; teams; models and providers; restart; hardening; doctor.
+
+## Installed application checks (Linux, Xvfb)
+Screenshots are in `.work/gui/shots` (scratch, not part of the package).
+
+| Workflow | Result |
+| --- | --- |
+| `sh dist/release/install.sh` into a clean HOME; launcher in `~/.local/bin` and desktop entry | Verified. The installer refuses to overwrite an existing install. |
+| `install.sh --uninstall` and then reinstall (upgrade) | Verified. User data, chats and trust decisions were kept. |
+| First start: helper extracted, engine downloaded and SHA-checked (about 15 s), provider setup shown | Verified |
+| OpenAI-compatible endpoint (LiteLLM-style) entered once; Test lists 2 models; runtime running about 3 s after Save | Verified |
+| New chat in 2 clicks; streamed reply | Verified |
+| `write_file` approval: the file is created only after approval | Verified |
+| Esc cancels a running turn; chat shows "stopped" | Verified |
+| API key stored only in a 0600 `.env` file, not in logs or settings | Verified |
+| Project `docker-agent.yaml`: trust prompt, then load; a relative `add_prompt_files` entry reached the model | Verified (the mock-model request log matched once) |
+| Opening an external `.yaml` file as the app argument: trust prompt "(Selected file)", agent loads, chat works | Verified (shots 27–29) |
+| Folder without a project file: the CLI `default` alias (a local file) is discovered, labelled `CLI "default" alias`, with discovery notes | Verified (shots 30–34) |
+| Trust is stored per file by SHA-256: no prompt after a restart or reinstall; a changed file gives a "changed" prompt; declining falls back to bundled agents | Verified |
+| Invalid explicit file: the engine's parse error is shown, and the previous source is restored and running | Verified |
+| Old chat whose agent is missing from the current source: history shown, plus an agent chooser | Verified |
+| Closing the window stops the helper and engine | Verified (recorded PIDs gone) |
+
+## Installed application checks (Windows)
+Lab VM: Windows Server 2022 Standard, PowerShell 5.1, WebView2 158 already present. The app ran in the logged-on desktop session; it was driven by mouse and keyboard input, and each state was checked through a screenshot (`.work/win/shots`, scratch). The mock model ran on the Linux host and was reached through an SSH reverse tunnel on the VM's 127.0.0.1, so the app itself only talked to loopback.
+
+| Workflow | Result |
+| --- | --- |
+| `install.ps1`: checksums checked, app in `%LOCALAPPDATA%\Programs\Docker Agent Desktop`, Start-menu shortcut | Verified. A second install is refused. |
+| First start: Windows engine (140 MB) downloaded and checked; provider setup shown | Verified |
+| Custom endpoint: Test finds 2 models; Save; runtime running | Verified |
+| New chat with the bundled assistant; streamed reply | Verified |
+| `write_file` approval: folder empty while waiting; file written with the right content after "Approve once" | Verified |
+| Esc during a streaming turn: state "stopped" | Verified |
+| API key stored only in `%USERPROFILE%\.docker-agent-desktop\.env` (searched data and app folders); the file inherits the profile ACL (SYSTEM, Administrators, the user) | Verified |
+| App, helper and engine listen on 127.0.0.1 only | Verified (`Get-NetTCPConnection`) |
+| Project `docker-agent.yaml` with a Windows path: trust prompt "(Project file)"; agent badged "native file"; chat works; the relative `prompts\extra.md` reached the model | Verified (mock grep: 1 hit) |
+| Closing the window stops the app, helper and engine | Verified (no process left) |
+| `install.ps1 -Uninstall`, then reinstall: chats kept, trust remembered (no prompt), runtime running | Verified |
+
+Not checked on Windows: the external-file and CLI-alias sources, an invalid file with rollback, the file dialog, MCP, skills, OpenUI, git views, a second window, a Windows 10 or 11 desktop edition, and a machine without WebView2.
+
+## Background service and shared CLI configuration (Linux, real KDE Plasma Wayland session)
+Built package from `npm run build`, started from `dist/release` with a test data home; the folder was a scratch folder. Both settings start off; they were switched on in the app.
+
+| Workflow | Result |
+| --- | --- |
+| First start with no providers: the setup screen shows "Docker Agent CLI configuration" with the default model, provider names and whether `.env` exists, read from `~/.config/cagent/config.yaml` | Verified (shot 01) |
+| Switching it on starts the runtime with `--config-dir ~/.config/cagent`, no `DOCKER_AGENT_DEFAULT_MODEL`, no env file of the desktop | Verified (`/proc/<pid>/cmdline` and `environ` of the engine) |
+| New chat with the bundled assistant (`model: auto`): the reply comes from the CLI's default model through the LiteLLM gateway; title generated; tokens counted | Verified (shot 12) |
+| Nothing in `~/.config/cagent` changed: SHA-256 of `config.yaml` and `.env` and every file's modification time compared before and after all checks | Verified |
+| Settings with the CLI configuration on and no provider set up here: list view, "Not used while the Docker Agent CLI configuration is on", the other settings reachable | Verified after the fix below (shot 15) |
+| Switching on "Run agents in the background service" restarts the folder's runtime as `serve-managed` in its own systemd user scope (`docker-agent-desktop-managed-*.scope`), apart from the app's scope, in its own session (setsid) | Verified (`/proc/<pid>/cgroup`, `ps -o sid`) |
+| The Runs button shows the number of open runs; a run waiting for approval turns it amber | Verified (shots 29, 33) |
+| **Acceptance scenario.** Prompt: run `sleep 45 && echo slept`, then create `bg-result.txt`. Shell approved in the window; window closed during the sleep (the app scope ended); the run kept going; the shell result arrived; the `write_file` approval was requested while no window was open (run state `waiting`, file absent); the app reopened, attached to the same service (same pid, no restart), the Runs view listed the waiting run, "Open chat" showed the replayed run with the pending approval; approved; the file was written with `finished`; the run ended `completed` only after docker-agent was idle | Verified (shots 29–38, run record, `work/bg-result.txt`) |
+| No resubmission: the session database holds the prompt exactly once (position 0 of 8 items) | Verified (read-only SQLite query) |
+| Cancel after reconnecting: `sleep 300` approved, window closed, app reopened, chat attached, Stop pressed: record `cancelled` ("docker-agent reports the session idle"), the `sleep` process gone, chat shows "stopped" | Verified (shots 39–42) |
+| Closing the window with a background run open asks nothing and logs that the run keeps going; reopening and opening the chat attaches once; the run completes | Verified after the fixes below (shots 47–48; one "attached to run" log line) |
+| A run that completed while no window was open shows its stored history when the chat is opened | Verified (shot 46) |
+| Runs view: Completed, Stopped and Failed runs with their reasons; a refused run shows docker-agent's message, clamped | Verified (shot 43) |
+| Settings, "Stop service" (confirmed): service process and engine gone, endpoint file removed, folder shown as stopped | Verified (shots 49–51) |
+| Foreground mode (background service off) still works: chat, title, close stops helper and engine | Verified (shot 12, no process left) |
+| No test process left after the checks (app, helper, engine, mock) | Verified (`ps`) |
+
+Automated coverage added in this pass (all pass): Go `TestCompletedOnlyAfterStopAndIdle`, `TestErrorEventFails`, `TestEOFWithoutStopIsInterrupted`, `TestStillStreamingIsInterrupted`, `TestCancelVerifiedAgainstNative`, `TestRefusals`, `TestFollowStreamsUntilEnd`, `TestRestartMarksOpenRunsInterrupted`, `TestRetention`, `TestConcurrentFollowers` (with `-race`), `TestManagedLaunchDetachesAndAttaches` (setsid and systemd scope), `TestManagedLaunchReportsStartupError`, `TestConfigDiffers`, `TestServiceConfigRoute`; TypeScript `test/managed.test.ts`, `test/managed-attach.test.ts`, `test/cli-config.test.ts`, `test/cli-config-ui.test.tsx`, provider screen and settings tests; integration `test/integration/managed.test.ts` (real helper and engine, mock model: the run continues without a window, approval while detached, the same client key returns the same run, a second window attaches and a second observer follows, cancel after reconnect, raw run endpoints refused with 409, forced shutdown marks the run interrupted without resubmitting).
+
+## Defects found and fixed in the second pass
+Found in the real KDE session unless noted; each has a test that failed before the fix where a test was practical.
+- The setup and Settings screens had no way to use the CLI configuration once no provider was set up here: Settings showed only the first-run provider gallery, hiding the Background service and CLI configuration sections. The list view is now shown when the CLI configuration is on (component tests).
+- A window attached to a background service that had been started with other settings (CLI configuration off, a different provider or default model, an older helper version) and kept using them. The service now answers `POST /desktop/v1/service/config` with the fields that differ (window-only fields ignored); a window restarts an idle service that differs, keeps a busy one and logs it; an older service without the route counts as different (Go and TypeScript tests).
+- The background service kept the builder configuration folder and browser session named after the window that started it; that folder is deleted when the window closes. In background mode both are now per folder (`builder-managed`, browser session `docker-agent-desktop-0-<folder>`).
+- A run docker-agent refused (for example no model) showed only "Stream ended without stream_stopped" in the chat. The refusal text from the run record is now shown (unit test).
+- Reopening a chat with an open run could follow the run twice in one window (two history loads at once). An in-flight guard now allows one (store test; it fails without the guard).
+- Closing the window asked "A turn is still running… Closing stops it" for a run in the background service, which is false. Such runs no longer block closing; the log records that they keep going.
+- The Runs view printed a refused run's JSON answer unescaped and in full. It now shows docker-agent's message, clamped to three lines with the full text as a tooltip (unit test).
+- Found by integration test: `GET /api/sessions/{id}/status` answers 404 for a session that exists but never ran on this server. Existence and message count now come from `GET /api/sessions/{id}`; `/status` is used only to ask whether it streams.
+
+## Defects found and fixed in this cycle
+- A launcher symlink in `~/.local/bin` failed with "resources.neu is missing". It is now a wrapper script; quoting was tested with a path that contains `'`.
+- "No agents were loaded" hid the engine's reason. The engine's parse error for the file is now shown.
+- A duplicated origin label, and line breaks collapsed in confirmation dialogs.
+- A failed source switch left the folder without a runtime. The previous source is now restored and restarted.
+- Found on Windows (also on Linux): the custom endpoint's Name field showed "Local" as a grey placeholder, so it looked filled in, but Save then asked for a name; the Default model hint "qwen3" looked like a value too. A new endpoint now starts with the real name "Local", and the example hints read "e.g. …". A component test was added and failed before the fix. The new form was checked in the installed Linux app; it was not re-checked on Windows.
+- Native agents from an alias or a selected file were badged "project". They are now badged "native file", with a component test.
+- Go script-tool tests hung for 60 s: the env allowlist stripped the fixture's mode variable. The fixture now selects its mode by executable name; the allowlist hardening was kept.
+- The integration git test assumed the checkout is a git repository. It now uses its own temporary repository.
+- Dead updater code broke the typecheck.
+
+## Decisions
+- Discovery follows upstream as observed with the v1.168.1 CLI: `docker-agent.yaml` > `.yml` > `.hcl` in the folder (no parent walk), then `DOCKER_AGENT_DESKTOP_DEFAULT_AGENT_FILE`, then the CLI `default` alias (local files only, read with `alias list --json`), then the bundled agents.
+- The desktop runs the engine with its own config directory by default and never writes `~/.config/cagent`. Aliases are read-only. Second pass: "Use the Docker Agent CLI configuration" (off by default) hands docker-agent `--config-dir ~/.config/cagent` instead, with no env file of the desktop and no `DOCKER_AGENT_DEFAULT_MODEL`; docker-agent then reads that folder's providers, `default_model` (used by `model: auto`, checked with a probe) and `.env` itself, as the CLI does. The desktop reads `config.yaml` only to show the default model and provider names, never `.env`. docker-agent may still write in that folder what the CLI writes (first-run marker, sign-in tokens). The folder is `HOME/.config/cagent` (`USERPROFILE` on Windows), the default named by `docker-agent --help`.
+- Background service: opt-in setting, off by default. Checked on Linux and Windows in the final pass; it stays off by default because steering inside the service and two windows on one folder are not verified (see `docs/ACCEPTANCE.md`). One service per folder, launched detached by `docker-agent-desktop-bridge managed-launch` (Linux: `systemd-run --user --scope` plus a new session, falling back to a new session only; Windows: detached process group, breakaway from the job when allowed). Closing a window only detaches. A service is stopped by the user (Settings), by turning the setting off, or when a window restarts the runtime with other settings; open runs are then marked interrupted and never run again. A window that finds a service started with other settings restarts it only when no run is open.
+- Run results are conservative: "completed" only after the root `stream_stopped` and docker-agent reporting the session idle; a stream that ends without it is "interrupted" ("nothing was resubmitted"); cancel is "cancelled" only once docker-agent is idle. Submissions carry a client key; the same key returns the same run, also after a service restart. One open run per session. Journals: 64 MiB per run, 512 MiB and 200 runs in total, 30 days.
+- Trust is per folder and per file hash. Only the main file is hashed, not files it includes.
+- Script tools are no longer supported: builder changes to `tool` or `group` are refused with an error and are not applied.
+- One runtime owner per session database: desktop windows take a shared lock (two windows on one folder still work); `serve-managed` takes an exclusive lock and writes a 0600 endpoint file with the token. The token is never printed; shutdown is `docker-agent-desktop-bridge managed-stop`. Verified by Go tests.
+- No provider migration into native config files. The providers stay in the desktop's own settings.
+
+## Not verified or not implemented (limitations)
+- **Windows**: checked on Windows Server 2022 only; no Windows 10 or 11 desktop edition was available (the lab's only Windows 11 template belongs to another project). See the Windows sections for the workflows not covered there; the final pass added a real model and the background service. The installer does not install WebView2 when it is missing.
+- **Not shipped**: the embedded terminal and editor panes (P2; optional in `docs/ACCEPTANCE.md`, "if shipped"). Use your own terminal and editor beside the app. The built-in updater was removed: upgrade by building, `install.sh --uninstall` (or `install.ps1 -Uninstall`) and installing again; data is kept.
+- **Real KDE Wayland session**: second pass verified the workflows listed in the KDE section. Not checked there: the native file dialog (X11 only), installing with `install.sh` and starting from the KDE menu (the app was started from `dist/release` inside a `systemd-run --user --scope` unit, which is how KDE starts apps, but not through the menu entry), Plasma logout or reboot with a service running.
+- **Background service, not verified**: steering (as opposed to a queued follow-up) while a run is in the service; a crash of the service's docker-agent process alone (the whole service was killed in the final pass); a service crash on Windows; two desktop windows on one folder at once; journal and retention limits under real load (unit tests only); a service surviving a user logout (not tried; the scope belongs to the systemd user manager, which normally stops when the user's last session ends unless lingering is enabled; no systemd user unit is installed).
+- **Background service, known limits**: a window that finds a busy service with older settings keeps it until its runs end and only logs this; the user is not told in the window. Replayed messages show the time of the replay, not the original time. A tool call that is cancelled keeps its "running" badge until the chat is reloaded (same as in foreground mode). The sidebar shows the waiting icon only for runs this window follows; the Runs button counts all. Turning the setting off with open runs asks first, then stops them.
+- **Shared CLI configuration, known limits**: the model menu lists only providers set up in the desktop; with the CLI configuration on it should be left at "Default (chosen by docker-agent)", and choosing a desktop provider's model there fails when that provider is not in the CLI configuration. Overrides of the CLI folder other than its default path (environment variables, `--config-dir` used by the user's own CLI calls) are not followed. Model listing and the provider "Test" button use the desktop's providers, not the CLI's. Not checked on Windows.
+- **Native alias selection** ("CLI alias" in the source picker, second pass): unit and component tests only. The user's CLI configuration has no aliases, and none was added to it, so it was not checked in the app.
+- Registry aliases and alias options (`--yolo`, `--model`) are not used; they produce a discovery note. Flavors are CLI-only.
+- Terminal and editor panes are not shipped.
+- Migration from an old Docker Agent data home was **not run**. The new app uses `~/.docker-agent-desktop`; the old data was not touched.
+- MCP OAuth, skills and OpenUI actions were covered by integration tests only, not by hand in the installed app (OpenUI rendering and git views were checked by hand in the final pass).
+- The automated suites use the mock model only; the real model was used in the GUI checks of the second and final passes.
+- Minor: the appearance settings watcher logs "Unable to create watcher" under Xvfb; the file dialog also offers "All files"; the main log is written beside the installed executable.
+- The first start with bundled agents downloads Chrome for Testing in the background (existing browser-tool feature).
+- One telemetry event was sent to upstream during an early manual CLI probe, before `TELEMETRY_ENABLED=false` was set; the helper always sets it. Second pass: one manual `docker-agent run --exec` probe (checking that `model: auto` uses the config folder's `default_model`, against the mock model) again ran without `TELEMETRY_ENABLED=false` and printed the telemetry notice, so it may have sent one anonymous usage event too. All app runs set the variable.
+- With bundled agents, the user's global instruction files (for example `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`) are sent to the model on every turn when they exist (existing instructions feature, visible and switchable in Settings). In the KDE checks they went to the local model only.
+
+## Install
+```bash
+sh dist/release/install.sh
+```
+Uninstall with `docker-agent-desktop --uninstall` (data is kept). See the README for the one-line install.

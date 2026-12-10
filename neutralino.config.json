@@ -1,0 +1,59 @@
+{
+  "$schema": "https://raw.githubusercontent.com/neutralinojs/neutralinojs/main/schemas/neutralino.config.schema.json",
+  "applicationId": "org.bigbatman.docker-agent-desktop",
+  "version": "1.0.0",
+  "applicationName": "Docker Agent",
+  "author": "bigbatman.org",
+  "description": "Docker Agent Desktop",
+  "copyright": "Copyright (c) 2026 bigbatman.org. MIT License.",
+  "defaultMode": "window",
+  "port": 0,
+  "documentRoot": "/resources/",
+  "url": "/",
+  "enableServer": true,
+  "enableNativeAPI": true,
+  "tokenSecurity": "one-time",
+  "logging": {
+    "enabled": true,
+    "writeToLogFile": false
+  },
+  "nativeAllowList": [
+    "app.*",
+    "os.*",
+    "filesystem.*",
+    "debug.log",
+    "clipboard.writeText",
+    "window.minimize",
+    "window.maximize",
+    "window.unmaximize",
+    "window.isMaximized",
+    "window.beginDrag",
+    "window.getSize",
+    "window.setSize",
+    "window.move",
+    "window.getPosition"
+  ],
+  "modes": {
+    "window": {
+      "title": "Docker Agent",
+      "width": 1320,
+      "height": 850,
+      "minWidth": 400,
+      "minHeight": 300,
+      "center": true,
+      "icon": "/resources/icons/appIcon.png",
+      "enableInspector": false,
+      "resizable": true,
+      "borderless": true,
+      "exitProcessOnClose": false,
+      "injectGlobals": true
+    }
+  },
+  "cli": {
+    "binaryName": "docker-agent-desktop",
+    "resourcesPath": "/resources/",
+    "extensionsPath": "/extensions/",
+    "binaryVersion": "6.11.0",
+    "clientVersion": "6.11.0"
+  }
+}

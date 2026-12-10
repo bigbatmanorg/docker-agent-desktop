@@ -1,0 +1,169 @@
+{
+ "query": "python programming language",
+ "number_of_results": 0,
+ "results": [
+  {
+   "title": "Welcome to Python.org",
+   "url": "https://www.python.org/",
+   "content": "Python is a versatile and easy-to-learn language that lets you work quickly and integrate systems more effectively. Learn more about Python, download the latest version, access documentation, find jobs, events, success stories and more.",
+   "engine": "google cse",
+   "engines": [
+    "duckduckgo",
+    "google cse"
+   ],
+   "publishedDate": null,
+   "category": "general"
+  },
+  {
+   "title": "Introduction to Python - W3Schools",
+   "url": "https://www.w3schools.com/python/python_intro.asp",
+   "content": "Learn what Python is, what it can do, and why it is a popular programming language. Find out how Python syntax, interpreter, and platforms make it easy and versatile for web development, software development, mathematics, and more.",
+   "engine": "google cse",
+   "engines": [
+    "duckduckgo",
+    "google cse"
+   ],
+   "publishedDate": null,
+   "category": "general"
+  },
+  {
+   "title": "Python Tutorial - GeeksforGeeks",
+   "url": "https://www.geeksforgeeks.org/python/python-programming-language-tutorial/",
+   "content": "Python is one of the most popular programming languages. It's simple to use, packed with features and supported by a wide range of libraries and frameworks. Its clean syntax makes it beginner-friendly. A high-level language used in data science, automation, AI, web development and more. Known for its readability, which means code is easier to write, understand and maintain. Backed by strong ...",
+   "engine": "google cse",
+   "engines": [
+    "duckduckgo",
+    "google cse"
+   ],
+   "publishedDate": null,
+   "category": "general"
+  },
+  {
+   "title": "What Is Python Used For? A Beginner's Guide - Coursera",
+   "url": "https://www.coursera.org/articles/what-is-python-used-for-a-beginners-guide-to-using-python",
+   "content": "22. 7. 2026 ... Python is a general-purpose language, meaning it can be used to create a variety of different programs and isn't specialized for any specific ...",
+   "engine": "google cse",
+   "engines": [
+    "google cse"
+   ],
+   "publishedDate": null,
+   "category": "general"
+  },
+  {
+   "title": "Python (programming language) | Computer Science - EBSCO",
+   "url": "https://www.ebsco.com/research-starters/computer-science/python-programming-language/",
+   "content": "The philosophy behind Python, encapsulated in the \"Zen of Python,\" promotes principles such as clarity and simplicity in coding. Python's extensibility enables ...",
+   "engine": "google cse",
+   "engines": [
+    "google cse"
+   ],
+   "publishedDate": null,
+   "category": "general"
+  },
+  {
+   "title": "About Python",
+   "url": "https://www.python.org/about/",
+   "content": "Python is developed under an OSI-approved open source license, making it freely usable and distributable, even for commercial use. Python's license is ...",
+   "engine": "google cse",
+   "engines": [
+    "google cse"
+   ],
+   "publishedDate": null,
+   "category": "general"
+  },
+  {
+   "title": "Python Full Course for Beginners - YouTube",
+   "url": "https://www.youtube.com/watch?v=K5KVEU3aaeQ",
+   "content": "12. 2. 2025 ... Master Python from scratch No fluff—just clear, practical coding skills to kickstart your journey ... programming language. 57:04. Go to ...",
+   "engine": "google cse",
+   "engines": [
+    "google cse"
+   ],
+   "publishedDate": null,
+   "category": "general"
+  },
+  {
+   "title": "Best Python Courses + Tutorials - Codecademy",
+   "url": "https://www.codecademy.com/catalog/language/python",
+   "content": "Python is a general-purpose, versatile, and powerful programming language. It's a great first language because Python code is concise and easy to read.",
+   "engine": "google cse",
+   "engines": [
+    "google cse"
+   ],
+   "publishedDate": null,
+   "category": "general"
+  },
+  {
+   "title": "Python: The Versatile, High-Level Programming Language",
+   "url": "https://www.excelsior.edu/article/what-is-python-programming-language/",
+   "content": "27. 4. 2026 ... Python dominates machine learning, artificial intelligence, and large language models. It's the language of libraries like PyTorch, scikit-learn ...",
+   "engine": "google cse",
+   "engines": [
+    "google cse"
+   ],
+   "publishedDate": null,
+   "category": "general"
+  },
+  {
+   "title": "Python (programming language) - Wikipedia",
+   "url": "https://en.wikipedia.org/wiki/Python_(programming_language)",
+   "content": "Python supports multiple programming paradigms but with an emphasis on object-oriented programming and dynamic typing. Guido van Rossum began working on Python in the late 1980s as a successor to the ABC programming language. Python 3.0, released in 2008, was a major revision and not completely backward-compatible with earlier versions.",
+   "engine": "google cse",
+   "engines": [
+    "duckduckgo",
+    "google cse"
+   ],
+   "publishedDate": null,
+   "category": "general"
+  },
+  {
+   "title": "Download Python | Python.org",
+   "url": "https://www.python.org/downloads/",
+   "content": "The official home of the Python Programming Language",
+   "engine": "duckduckgo",
+   "engines": [
+    "duckduckgo"
+   ],
+   "publishedDate": null,
+   "category": "general"
+  },
+  {
+   "title": "Online Python Compiler (Editor) + Code Visualizer - Programiz",
+   "url": "https://www.programiz.com/python-programming/online-compiler/",
+   "content": "Write and run Python code using our online Python compiler (editor) that's blazing fast and easy to use for beginners. Enjoy additional features like code sharing and code visualization.",
+   "engine": "duckduckgo",
+   "engines": [
+    "duckduckgo"
+   ],
+   "publishedDate": null,
+   "category": "general"
+  }
+ ],
+ "answers": [
+  {
+   "answer": "Python is a high-level, general-purpose programming language that emphasizes code readability, simplicity, and ease-of-writing with the use of significant indentation, an extensive standard library, and garbage collection. Python supports multiple programming paradigms but with an emphasis on object-oriented programming and dynamic typing. Guido van Rossum began working on Python in the late 1980s as a successor to the ABC programming language. More at Wikipedia",
+   "url": "https://en.wikipedia.org/wiki/Python_(programming_language)",
+   "engine": "duckduckgo"
+  }
+ ],
+ "corrections": [],
+ "infoboxes": [
+  {
+   "infobox": "Python (programming language)",
+   "id": "https://en.wikipedia.org/wiki/Python_(programming_language)",
+   "content": "General-purpose programming language",
+   "urls": [
+    {
+     "title": "Official website",
+     "url": "https://www.python.org/"
+    }
+   ],
+   "engine": "wikipedia"
+  }
+ ],
+ "suggestions": [
+  "python tutorial",
+  "python download"
+ ],
+ "unresponsive_engines": []
+}

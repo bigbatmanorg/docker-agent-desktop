@@ -1,0 +1,30 @@
+agents:
+  root:
+    model: auto
+    description: Command test agent
+    instruction: You are a test agent.
+    sub_agents: [helper]
+    commands:
+      greet: "Say hello to the user."
+      fix:
+        description: Fix an issue
+        instruction: "Fix issue ${args[0]} in ${args[1]}."
+      all: "Summarise ${args.join(' + ')}."
+      docs:
+        description: Open the docs
+        url: "https://example.com/docs?s={{session_id}}"
+      ask-helper:
+        description: Ask the helper
+        agent: helper
+      review:
+        description: Review with the helper
+        agent: helper
+        instruction: "[[hello]] Review this:"
+      js: "Today is ${new Date().getDay()}."
+      tool: "Files: !list_directory(path=.)"
+  helper:
+    model: auto
+    description: Command test helper
+    instruction: You are the command helper.
+    commands:
+      only-helper: "Helper command."

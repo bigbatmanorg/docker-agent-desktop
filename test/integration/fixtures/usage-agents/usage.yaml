@@ -1,0 +1,21 @@
+# Usage checks (0.5 milestone 8): the lead runs on a rate-limited model with a fallback, its helper
+# on a second model.
+models:
+  limited:
+    provider: endpoint
+    model: rate-limited
+  second:
+    provider: endpoint
+    model: mock-model-2
+agents:
+  root:
+    model: limited
+    fallback:
+      models: [endpoint/mock-model]
+    description: Usage test lead
+    instruction: You are a usage test lead.
+    sub_agents: [helper]
+  helper:
+    model: second
+    description: Usage test helper
+    instruction: You are a usage test helper.

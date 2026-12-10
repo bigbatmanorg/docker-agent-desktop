@@ -1,0 +1,4 @@
+counts = Query("text/word_count", {glob: "*.md"}, {files: []}, 1)
+save = Mutation("text/save_note", {text: "hello"})
+rows = Table([Col("File", counts.files.path), Col("Words", counts.files.words, "number")])
+root = Stack([TextContent("Files: " + @Count(counts.files)), rows, Button("Save note", Action([@Run(save), @Run(counts)]))])
