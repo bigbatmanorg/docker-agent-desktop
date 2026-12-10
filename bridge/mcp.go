@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"path/filepath"
@@ -54,7 +55,9 @@ func runDebugList(what string, stdin io.Reader, out *emitter) int {
 		return out.fail("%s: %v", what, err)
 	}
 	if res.TimedOut {
-		return out.fail("docker-agent debug %s did not finish within %d s", what, int(toolsetsLimit/time.Second))
+		// "reason" lets the window tell a time-out from a failure (1.2 M1).
+		out.emit(map[string]any{"event": "error", "reason": "timeout", "message": fmt.Sprintf("docker-agent debug %s did not finish within %d s", what, int(toolsetsLimit/time.Second))})
+		return 1
 	}
 	if res.Code != 0 {
 		return out.fail("%s", shorten(lastLines(res.Stderr, 20), 4000))

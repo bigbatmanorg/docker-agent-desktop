@@ -11,20 +11,24 @@ import { writeSharedFiles } from './staging.ts';
  * Runs `docker-agent-desktop-bridge <command>` (a constant word) with one JSON line on stdin. Returns the error
  * message or null, and the `output` field of the done event.
  */
-async function helperRun(bridge: string, command: 'open' | 'check-agent' | 'git' | 'title' | 'doctor' | 'aliases' | 'toolsets' | 'skills' | 'oauth' | 'chatgpt' | 'search-test' | 'update-check' | 'update-start', request: object): Promise<{ error: string | null; output: string; done: Record<string, unknown> }> {
+async function helperRun(bridge: string, command: 'open' | 'check-agent' | 'git' | 'title' | 'doctor' | 'aliases' | 'toolsets' | 'skills' | 'oauth' | 'chatgpt' | 'search-test' | 'update-check' | 'update-start', request: object): Promise<{ error: string | null; reason?: string; output: string; done: Record<string, unknown> }> {
   const proc = await spawnHelper(bridge, [command]);
   let error: string | null = null;
+  let reason: string | undefined;
   let done = false;
   let output = '';
   let doneEvent: Record<string, unknown> = {};
   proc.onLine((line) => {
     try {
-      const ev = JSON.parse(line) as { event?: string; message?: string; output?: string };
+      const ev = JSON.parse(line) as { event?: string; message?: string; output?: string; reason?: string };
       if (ev.event === 'done') {
         done = true;
         output = ev.output ?? '';
         doneEvent = ev as Record<string, unknown>;
-      } else if (ev.event === 'error') error = ev.message ?? 'unknown error';
+      } else if (ev.event === 'error') {
+        error = ev.message ?? 'unknown error';
+        reason = ev.reason;
+      }
     } catch {
       // not JSON: ignore
     }
@@ -33,7 +37,7 @@ async function helperRun(bridge: string, command: 'open' | 'check-agent' | 'git'
   await proc.closeStdin();
   const code = await proc.exited;
   if (done && code === 0) return { error: null, output, done: doneEvent };
-  return { error: error ?? (proc.stderrText().trim() || `docker-agent-desktop-bridge ${command} exited with ${code}`), output: '', done: {} };
+  return { error: error ?? (proc.stderrText().trim() || `docker-agent-desktop-bridge ${command} exited with ${code}`), ...(reason ? { reason } : {}), output: '', done: {} };
 }
 
 async function helperCall(bridge: string, command: 'open' | 'check-agent', request: object): Promise<string | null> {
@@ -102,7 +106,7 @@ export async function listSkills(bridge: string, req: EngineRun & { file: string
 /** The tools of every agent of a file (`docker-agent debug toolsets --json`; starts its MCP servers). */
 export async function listToolsets(bridge: string, req: EngineRun & { file: string }): Promise<string> {
   const r = await helperRun(bridge, 'toolsets', req);
-  if (r.error) throw new Error(r.error);
+  if (r.error) throw Object.assign(new Error(r.error), { timedOut: r.reason === 'timeout' });
   return r.output;
 }
 

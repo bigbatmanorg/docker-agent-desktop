@@ -97,7 +97,7 @@ func TestToolsetsTimeLimit(t *testing.T) {
 	code, ev, _ := lastEvent(func(e *emitter) int {
 		return runToolsets(strings.NewReader(engineLine(req, map[string]any{"file": filepath.Join(req.ConfigDir, "a.yaml")})), e)
 	})
-	if code != 1 || !strings.Contains(ev["message"].(string), "did not finish") || time.Since(start) > 10*time.Second {
+	if code != 1 || !strings.Contains(ev["message"].(string), "did not finish") || ev["reason"] != "timeout" || time.Since(start) > 10*time.Second {
 		t.Fatalf("code %d %v after %v", code, ev, time.Since(start))
 	}
 }

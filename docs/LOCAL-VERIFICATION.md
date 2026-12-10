@@ -8,6 +8,38 @@ Third pass, 2026-12-10: clean-up and the final checks on three machines with a r
 
 Status words: **Verified** (ran, result seen), **Not run**, **Partial**, **Not applicable**.
 
+## 1.2 (2026-12-10, `docs/PLAN-1.2.md`)
+
+### M1 tools in the Agents screen
+
+Each agent page has a Tools section: every toolset the resolved agent file configures (any type),
+grouped by team member, and after "Discover tools" the tools `debug toolsets --json` lists, placed
+under their toolset only when the owner is certain (MCP name prefix, the one unnamed MCP server,
+the one toolset of a category); the rest is "Other tools" (for example `transfer_task`). Tools
+open to their description, hints and parameters; search over name, title and description. The
+result is kept per staged file and its content hash and shared with the MCP servers section; the
+bridge marks a time-out (`reason: "timeout"`).
+
+Probes (pinned v1.168.1, scratch home): `debug toolsets --json` returns `parameters`,
+`annotations`, `outputSchema` (fixture `test/fixtures/debug-toolsets-v1.168.1.json`). `GET
+/api/agents/:id/:agent_name/tools/count` answers `{"available_tools":5}` for a filtered fixture
+(`/api/agents/:id/tools/count` is 404). Decision: the count is not shown — it adds nothing to the
+discovered list, and whether the route starts the agent's toolsets was not checked. An MCP server
+that cannot start is dropped by `debug toolsets` with exit 0 and no message at all.
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit` | Verified, 0 errors |
+| Unit tests (`npx vitest run`) | Verified: 921 passed, 118 skipped (integration), 0 failed |
+| New tests: `test/tools.test.ts` (parser on the real fixture, missing/unknown fields, non-list output is an error, schema size limit, parameters, grouping incl. ambiguous MCP/duplicate types, search, store: content hash, failure/time-out, one run per file), `test/tools-panel.test.tsx` (no discovery on render, discovery, details, search, failure and time-out, kept result and changed file, not staged); `test/mcp-panel.test.tsx` now also asserts no discovery on render | Verified |
+| Go (`go vet`, `go test ./...` in `bridge`), time-out carries `reason` | Verified |
+| Integration `test/integration/tools.test.ts` + `mcp.test.ts` (built helper, real engine, mock model) | Verified: 4 of 4 |
+| GUI check: built package, private Xvfb display and HOME, mock model, global fixture agents (`.work/drive/flow-1.2.sh m1`), 6 screenshots read | Verified: configured toolsets of root and helper before discovery; discovery → 13 tools under filesystem (filter shown), shell, MCP `fixture` (destructive hint), todo, think, `transfer_task` under Other tools; read_file details with parameters; search "todo"; switching agents keeps the result; the app log shows exactly 2 discoveries, both from clicks |
+| GUI findings fixed (each with a test) | An MCP server that did not start showed "0 tools … No tools from this toolset" (now says it may not have started); while searching, a member with no match kept its empty heading |
+
+Not checked in the window: a discovery that fails or times out (component tests only; the pinned
+engine does not fail for a broken MCP server), the two fixes above (next build).
+
 ## 1.1 (2026-12-10, `docs/PLAN-1.1.md`)
 
 ### M1 left panel and pages, M2 New chat page

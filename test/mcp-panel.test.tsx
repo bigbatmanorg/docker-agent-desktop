@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const calls: { what: string; arg?: unknown }[] = [];
-vi.mock('../src/platform/fs.ts', async (orig) => ({ ...(await orig<typeof import('../src/platform/fs.ts')>()), exists: async () => true }));
+vi.mock('../src/platform/fs.ts', async (orig) => ({ ...(await orig<typeof import('../src/platform/fs.ts')>()), exists: async () => true, readText: async () => 'agents: {}\n' }));
 vi.mock('../src/runtime/agent-ops.ts', async (orig) => {
   const real = await orig<typeof import('../src/runtime/agent-ops.ts')>();
   return {
@@ -53,6 +53,8 @@ describe('MCP servers panel', () => {
     expect(panel.textContent).toContain('Authorization');
     expect(panel.textContent).not.toMatch(/super-secret-value|abc-secret/);
     expect(panel.textContent).not.toContain('Signed in');
+    await act(async () => {});
+    expect(calls).toEqual([]);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: /Show tools and sign-ins/ })));
     await waitFor(() => expect(panel.textContent).toContain('Signed in'));
     await waitFor(() => expect(screen.getByRole('list', { name: 'Tools of fixture' }).textContent).toContain('fixture_echo'));

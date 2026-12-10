@@ -1,0 +1,482 @@
+[
+  {
+    "agent": "root",
+    "tools": [
+      {
+        "name": "read_file",
+        "category": "filesystem",
+        "description": "Read the contents of a file from the file system. By default the complete file is returned; for text files the optional line (1-based start line) and limit (maximum number of lines) arguments select a line range. Supports text files and images (jpg, png, gif, webp). Images are returned as image content that you can view directly.",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "description": "File to read",
+              "type": "string"
+            },
+            "line": {
+              "description": "1-based line number to start reading from (text files only; defaults to the first line)",
+              "type": [
+                "null",
+                "integer"
+              ]
+            },
+            "limit": {
+              "description": "Maximum number of lines to read (text files only; defaults to reading through the end of the file)",
+              "type": [
+                "null",
+                "integer"
+              ]
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
+        "annotations": {
+          "idempotentHint": false,
+          "readOnlyHint": true,
+          "title": "Read"
+        },
+        "outputSchema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "think",
+        "category": "think",
+        "description": "Use the tool to think about something. It will not obtain new information or change external data; it appends to an internal conversation scratchpad. Use it when complex reasoning or some cache memory is needed.",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "thought": {
+              "description": "The thought to think about",
+              "type": "string"
+            }
+          },
+          "required": [
+            "thought"
+          ],
+          "type": "object"
+        },
+        "annotations": {
+          "idempotentHint": false,
+          "readOnlyHint": true,
+          "title": "Think"
+        },
+        "outputSchema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "transfer_task",
+        "category": "transfer",
+        "description": "Use this function to transfer a task to the selected team member.\n            You must provide a clear and concise description of the task the member should achieve AND the expected output.",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "agent": {
+              "description": "The name of the agent to transfer the task to.",
+              "type": "string"
+            },
+            "task": {
+              "description": "A clear and concise description of the task the member should achieve.",
+              "type": "string"
+            },
+            "expected_output": {
+              "description": "The expected output from the member (optional).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "agent",
+            "task",
+            "expected_output"
+          ],
+          "type": "object"
+        },
+        "annotations": {
+          "idempotentHint": false,
+          "readOnlyHint": true,
+          "title": "Transfer Task"
+        },
+        "outputSchema": null
+      }
+    ]
+  },
+  {
+    "agent": "helper",
+    "tools": [
+      {
+        "name": "create_todo",
+        "category": "todo",
+        "description": "Create a new todo item with a description",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "description": {
+              "description": "Description of the todo item",
+              "type": "string"
+            }
+          },
+          "required": [
+            "description"
+          ],
+          "type": "object"
+        },
+        "annotations": {
+          "idempotentHint": false,
+          "readOnlyHint": true,
+          "title": "Create TODO"
+        },
+        "outputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "created": {
+              "additionalProperties": false,
+              "description": "The created todo item",
+              "properties": {
+                "id": {
+                  "description": "ID of the todo item",
+                  "type": "string"
+                },
+                "description": {
+                  "description": "Description of the todo item",
+                  "type": "string"
+                },
+                "status": {
+                  "description": "Status of the todo item (pending, in-progress, completed)",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "description",
+                "status"
+              ],
+              "type": "object"
+            },
+            "all_todos": {
+              "description": "Current state of all todo items",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "description": "ID of the todo item",
+                    "type": "string"
+                  },
+                  "description": {
+                    "description": "Description of the todo item",
+                    "type": "string"
+                  },
+                  "status": {
+                    "description": "Status of the todo item (pending, in-progress, completed)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "description",
+                  "status"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "reminder": {
+              "description": "Reminder about incomplete todos that still need to be completed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "created",
+            "all_todos"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "name": "create_todos",
+        "category": "todo",
+        "description": "Create a list of new todo items with descriptions",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "descriptions": {
+              "description": "Descriptions of the todo items",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            }
+          },
+          "required": [
+            "descriptions"
+          ],
+          "type": "object"
+        },
+        "annotations": {
+          "idempotentHint": false,
+          "readOnlyHint": true,
+          "title": "Create TODOs"
+        },
+        "outputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "created": {
+              "description": "List of created todo items",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "description": "ID of the todo item",
+                    "type": "string"
+                  },
+                  "description": {
+                    "description": "Description of the todo item",
+                    "type": "string"
+                  },
+                  "status": {
+                    "description": "Status of the todo item (pending, in-progress, completed)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "description",
+                  "status"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "all_todos": {
+              "description": "Current state of all todo items",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "description": "ID of the todo item",
+                    "type": "string"
+                  },
+                  "description": {
+                    "description": "Description of the todo item",
+                    "type": "string"
+                  },
+                  "status": {
+                    "description": "Status of the todo item (pending, in-progress, completed)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "description",
+                  "status"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "reminder": {
+              "description": "Reminder about incomplete todos that still need to be completed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "created",
+            "all_todos"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "name": "update_todos",
+        "category": "todo",
+        "description": "Update the status of one or more todo item(s)",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "updates": {
+              "description": "List of todo updates",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "description": "ID of the todo item",
+                    "type": "string"
+                  },
+                  "status": {
+                    "description": "New status (pending, in-progress, completed)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "status"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            }
+          },
+          "required": [
+            "updates"
+          ],
+          "type": "object"
+        },
+        "annotations": {
+          "idempotentHint": false,
+          "readOnlyHint": true,
+          "title": "Update TODOs"
+        },
+        "outputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "updated": {
+              "description": "List of successfully updated todos",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "description": "ID of the todo item",
+                    "type": "string"
+                  },
+                  "status": {
+                    "description": "New status (pending, in-progress, completed)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "status"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "not_found": {
+              "description": "IDs of todos that were not found",
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "all_todos": {
+              "description": "Current state of all todo items",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "description": "ID of the todo item",
+                    "type": "string"
+                  },
+                  "description": {
+                    "description": "Description of the todo item",
+                    "type": "string"
+                  },
+                  "status": {
+                    "description": "Status of the todo item (pending, in-progress, completed)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "description",
+                  "status"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "reminder": {
+              "description": "Reminder about incomplete todos that still need to be completed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "all_todos"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "name": "list_todos",
+        "category": "todo",
+        "description": "List all current todos with their status",
+        "parameters": null,
+        "annotations": {
+          "idempotentHint": false,
+          "readOnlyHint": true,
+          "title": "List TODOs"
+        },
+        "outputSchema": {
+          "additionalProperties": false,
+          "properties": {
+            "todos": {
+              "description": "List of all current todo items",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "description": "ID of the todo item",
+                    "type": "string"
+                  },
+                  "description": {
+                    "description": "Description of the todo item",
+                    "type": "string"
+                  },
+                  "status": {
+                    "description": "Status of the todo item (pending, in-progress, completed)",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "description",
+                  "status"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "null",
+                "array"
+              ]
+            },
+            "reminder": {
+              "description": "Reminder about incomplete todos that still need to be completed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "todos"
+          ],
+          "type": "object"
+        }
+      }
+    ]
+  }
+]

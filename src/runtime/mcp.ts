@@ -5,6 +5,7 @@
 // `<name>_`, and its `tools:` filter takes the prefixed names.
 
 import type { ToolsetConfig } from '../client/api.ts';
+import type { AgentTools, ToolInfo } from './tools.ts';
 
 export type { ToolsetConfig };
 
@@ -40,14 +41,7 @@ export function mcpServers(config: { agents?: { Name?: string; name?: string; to
   return out;
 }
 
-export interface ToolInfo { name: string; category: string; description: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; title?: string } }
-export interface AgentTools { agent: string; tools: ToolInfo[] }
-
-/** Parses `debug toolsets --json` output (an array, or null when no agent has tools). */
-export function parseToolsets(json: string): AgentTools[] {
-  const v = JSON.parse(json.trim() || 'null') as AgentTools[] | null;
-  return (v ?? []).map((a) => ({ agent: a.agent, tools: a.tools ?? [] }));
-}
+export { parseToolsets, type AgentTools, type ToolInfo } from './tools.ts';
 
 /**
  * The MCP tools of one server: by its name prefix when it has a name; a server without a name gets

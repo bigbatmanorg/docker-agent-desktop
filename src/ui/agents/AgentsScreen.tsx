@@ -23,6 +23,7 @@ import { useDefaultAgent } from '../chat/AgentPicker.tsx';
 import { Badge } from '../kit/badge.tsx';
 import { AgentModelMenu, TeamRoleModels } from '../chat/ChatMenus.tsx';
 import { McpPanel } from './McpPanel.tsx';
+import { ToolsPanel } from './ToolsPanel.tsx';
 import { SkillsPanel } from './SkillsPanel.tsx';
 import { MemoryNavItem, MemoryPanel } from './MemoryPanel.tsx';
 import { NativeSourcePicker } from './NativeSourcePicker.tsx';
@@ -358,13 +359,14 @@ function AgentDetail({ agent, onBuilder }: { agent: AgentInfo; onBuilder(agent: 
         </Button>
       </div>
       {problem ? <pre className="max-h-40 shrink-0 overflow-auto whitespace-pre-wrap rounded-md bg-destructive/10 p-2 text-xs text-destructive" role="alert">{problem}</pre> : null}
-      {tree.length ? (
-        <section aria-label={team ? 'Team' : 'Tools'} className="flex flex-col gap-1.5">
-          <h3 className="text-[12px] font-semibold">{team ? 'Team' : 'Built-in tools'}</h3>
+      {team ? (
+        <section aria-label="Team" className="flex flex-col gap-1.5">
+          <h3 className="text-[12px] font-semibold">Team</h3>
           <ul className="flex flex-col gap-1">{tree.map((n) => <TeamNodeView key={n.name} node={n} depth={0} />)}</ul>
         </section>
       ) : null}
       {builtInTeam ? <TeamRoleModels onReload={control ? () => void workspaceActions().reloadAgents(control.folder) : null} /> : null}
+      <ToolsPanel agent={agent.name} config={config} control={control} />
       <McpPanel agent={agent.name} config={config} control={control} />
       <SkillsPanel agent={agent.name} config={config} control={control} />
       {agent.source === 'built-in' && text !== null ? <InstructionFiles yaml={text} /> : null}

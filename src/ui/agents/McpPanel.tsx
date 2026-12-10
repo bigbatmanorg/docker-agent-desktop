@@ -1,39 +1,27 @@
 // MCP servers of an agent (roadmap 0.5 milestone 11), on the Agents screen: the servers the
 // resolved agent file configures (env and header values are never shown), their tools through
 // `docker-agent-desktop-bridge toolsets`, and sign in and out of remote servers through `docker-agent-desktop-bridge oauth`. Since 0.8
-// the builder agent adds servers (roadmap milestone 16).
+// the builder agent adds servers (roadmap milestone 16). Since 1.2 the tool list comes from the
+// discovery the Tools section shares (tool-ui.tsx), with the same tool details.
 import { KeyRound, LogIn, LogOut, Plug, RefreshCw, Wrench } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { AgentFileConfig } from '../../client/api.ts';
 import { log } from '../../log.ts';
-import { hostPid } from '../../platform/env.ts';
-import { exists } from '../../platform/fs.ts';
-import { join } from '../../platform/paths.ts';
-import { engineRun, listToolsets, oauthList, oauthLogin, oauthRemove, type EngineRun, type OAuthToken } from '../../runtime/agent-ops.ts';
-import { engineEnv, engineSetup } from '../../runtime/engine-config.ts';
-import { mcpServers, parseToolsets, toolsOf, type AgentTools, type McpServer, type ToolInfo } from '../../runtime/mcp.ts';
-import { stagedAgentsDir } from '../../runtime/staging.ts';
+import { oauthList, oauthLogin, oauthRemove, type OAuthToken } from '../../runtime/agent-ops.ts';
+import { mcpServers, toolsOf, type McpServer, type ToolInfo } from '../../runtime/mcp.ts';
 import type { AgentControl } from '../../stores/agents.ts';
 import { errText } from '../../stores/conversations.ts';
-import { useSettings } from '../../stores/settings.ts';
 import { useToasts } from '../../stores/toasts.ts';
 import { Badge } from '../kit/badge.tsx';
 import { Button } from '../kit/button.tsx';
 import { confirmAction } from '../kit/confirm.tsx';
 import { Spinner } from '../kit/misc.tsx';
+import { engine, stagedFile } from './engine.ts';
+import { ToolRow, useStagedDiscovery } from './tool-ui.tsx';
 
 type Config = AgentFileConfig;
 
-export async function engine(control: AgentControl): Promise<EngineRun> {
-  return engineRun(control.home, control.runtime, engineEnv(control.home, engineSetup(useSettings.getState().settings)), control.folder);
-}
-
-/** The agent file as staged for the folder's runtime (what docker-agent actually loads). */
-export async function stagedFile(control: AgentControl, agent: string): Promise<string> {
-  const f = join(stagedAgentsDir(control.projectDir, hostPid()), `${agent}.yaml`);
-  if (!(await exists(f))) throw new Error('The agent is not staged for this folder yet; start its runtime first.');
-  return f;
-}
+export { engine, stagedFile };
 
 function ServerCard({ s, list, token, team, onSignIn, onSignOut, busy }: {
   s: McpServer; list: ToolInfo[] | null; token: OAuthToken | undefined; team: boolean; busy: boolean;
@@ -70,15 +58,8 @@ function ServerCard({ s, list, token, team, onSignIn, onSignOut, busy }: {
       {s.filter.length ? <div>Only the tools: <span className="font-mono">{s.filter.join(', ')}</span></div> : null}
       {list ? (
         list.length ? (
-            <ul aria-label={`Tools of ${s.name || 'the server'}`} className="mt-1 flex flex-col gap-0.5">
-              {list.map((t) => (
-                <li key={t.name} className="flex gap-2">
-                  <Wrench className="mt-0.5 size-3 shrink-0 text-muted-foreground" />
-                  <span className="font-mono">{t.name}</span>
-                  {t.annotations?.readOnlyHint ? <Badge variant="outline">read-only</Badge> : null}
-                  <span className="min-w-0 truncate text-muted-foreground" title={t.description}>{t.description}</span>
-                </li>
-              ))}
+            <ul aria-label={`Tools of ${s.name || 'the server'}`} className="mt-1 flex flex-col">
+              {list.map((t) => <ToolRow key={t.name} t={t} />)}
             </ul>
         ) : (
           <div className="text-muted-foreground">No tools (the server did not start, needs a sign-in, or offers none). The runtime log has details.</div>
@@ -91,7 +72,9 @@ function ServerCard({ s, list, token, team, onSignIn, onSignOut, busy }: {
 export function McpPanel({ agent, config, control }: { agent: string; config: Config | null; control: AgentControl | null }) {
   const servers = mcpServers(config);
   const members = (config?.agents ?? []).map((a) => a.Name ?? a.name ?? '?');
-  const [tools, setTools] = useState<AgentTools[] | null>(null);
+  const found = useStagedDiscovery(control, agent, config);
+  const tools = found.discovery?.state === 'done' ? found.discovery.tools : null;
+  const failed = found.discovery && found.discovery.state !== 'done' ? found.discovery.error : null;
   const [tokens, setTokens] = useState<OAuthToken[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -112,15 +95,13 @@ export function McpPanel({ agent, config, control }: { agent: string; config: Co
     setTokens(await oauthList(control.bridge, await engine(control)));
   };
   useEffect(() => {
-    setTools(null);
     setTokens([]);
   }, [agent, control?.folder]);
 
   const showTools = () => run('tools', async () => {
     if (!control) return;
-    const out = await listToolsets(control.bridge, { ...(await engine(control)), file: await stagedFile(control, agent) });
-    setTools(parseToolsets(out));
-    await log(`mcp: listed the tools of ${agent}`);
+    if (found.blocked) throw new Error(found.blocked);
+    await found.discover();
     // Only on request: docker-agent's sign-in store opens the system keyring, which can ask for a
     // password (KWallet, GNOME Keyring).
     if (hasRemote) await loadTokens();
@@ -157,8 +138,8 @@ export function McpPanel({ agent, config, control }: { agent: string; config: Co
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-[13px] font-semibold">MCP servers</h3>
         {servers.length ? (
-          <Button size="sm" variant="outline" disabled={!!busy || !control} onClick={() => void showTools()}>
-            {busy === 'tools' ? <Spinner /> : <Wrench />} {tools ? 'List tools again' : hasRemote ? 'Show tools and sign-ins' : 'Show tools'}
+          <Button size="sm" variant="outline" disabled={!!busy || !control || found.running} onClick={() => void showTools()}>
+            {busy === 'tools' || found.running ? <Spinner /> : <Wrench />} {tools ? 'List tools again' : hasRemote ? 'Show tools and sign-ins' : 'Show tools'}
           </Button>
         ) : null}
         {servers.length ? (
@@ -168,9 +149,9 @@ export function McpPanel({ agent, config, control }: { agent: string; config: Co
         ) : null}
       </div>
       {!servers.length ? <p className="text-xs text-muted-foreground">This agent uses no MCP server. To add one, use Change with builder.</p> : null}
-      {busy === 'tools' ? <p className="text-xs text-muted-foreground">Starting the servers to list their tools…</p> : null}
+      {servers.length && (busy === 'tools' || found.running) ? <p className="text-xs text-muted-foreground">Starting the servers to list their tools…</p> : null}
       {busy === 'signin' ? <p className="text-xs text-muted-foreground"><KeyRound className="inline size-3" /> Waiting for the sign-in in your browser…</p> : null}
-      {error ? <pre role="alert" className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-destructive/10 p-2 text-xs text-destructive">{error}</pre> : null}
+      {servers.length && (error ?? failed) ? <pre role="alert" className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-destructive/10 p-2 text-xs text-destructive">{error ?? failed}</pre> : null}
       {servers.map((s, i) => (
         <ServerCard
           key={`${s.agent}|${s.name}|${i}`}
