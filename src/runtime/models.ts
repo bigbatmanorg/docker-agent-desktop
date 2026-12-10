@@ -41,6 +41,35 @@ export function parseAgentModels(v: unknown): AgentModels {
   return out;
 }
 
+/** The members of the built-in team that can have their own model (1.1 M4); the lead uses `agentModels.team`. */
+export const TEAM_ROLES = ['coder', 'reviewer', 'researcher'] as const;
+export type TeamRole = (typeof TEAM_ROLES)[number];
+
+/** settings.json `roleModels` (1.1 M4): `{ team: { coder?: ref, reviewer?: ref, researcher?: ref } }`. */
+export type RoleModels = { team?: Partial<Record<TeamRole, string>> };
+
+/** The valid entries of a `roleModels` value: only the built-in team's roles, only model refs. */
+export function parseRoleModels(v: unknown): RoleModels {
+  const team = v && typeof v === 'object' && !Array.isArray(v) ? (v as { team?: unknown }).team : undefined;
+  if (!team || typeof team !== 'object' || Array.isArray(team)) return {};
+  const out: Partial<Record<TeamRole, string>> = {};
+  for (const role of TEAM_ROLES) {
+    const r = parseDefaultModel((team as Record<string, unknown>)[role]);
+    if (r) out[role] = r;
+  }
+  return Object.keys(out).length ? { team: out } : {};
+}
+
+/** The team roles whose chosen model is written into the staged team file: a removed provider's is left out. */
+export function teamRoleRefs(s: ProviderSettings & { roleModels?: RoleModels }): Partial<Record<TeamRole, string>> {
+  const out: Partial<Record<TeamRole, string>> = {};
+  for (const role of TEAM_ROLES) {
+    const ref = s.roleModels?.team?.[role];
+    if (ref && !providerRemoved(ref, s)) out[role] = ref;
+  }
+  return out;
+}
+
 /** An agent's own default model; null when it has none or its provider was removed. */
 export function agentModel(agent: string, s: ProviderSettings & { agentModels?: AgentModels }): string | null {
   const ref = s.agentModels?.[agent];

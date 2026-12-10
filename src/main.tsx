@@ -13,6 +13,7 @@ import { resolveRuntime } from './provision/runtime.ts';
 import { modelsReady, sharedEngineConfig, writeEngineConfig } from './runtime/engine-config.ts';
 import { cliConfigInfo } from './runtime/cli-config.ts';
 import { layerAgentNames, stageAgents, stagedAgentsDir, stagedFoldersToRemove, type StagedAgent } from './runtime/staging.ts';
+import { teamRoleRefs } from './runtime/models.ts';
 import { builderConfig, builderDir, builderFoldersToRemove, mcpEnv, pendingDirOf, writeBuilderConfig } from './runtime/builder.ts';
 import { useBuilder } from './stores/builder.ts';
 import { findCandidates, instructionList, LAYERS, loadedEverywhere, parseLoadedRecord, resolveStack, targetFor, type InstructionFs, type StackEntry } from './runtime/instructions.ts';
@@ -327,8 +328,11 @@ async function runtimeFor(folder: string): Promise<ProjectRuntime> {
       // not removed when the window closes.
       const agentsDir = managedMode.get(r.folder) ? join(r.projectDir, 'agents-managed') : stagedAgentsDir(r.projectDir, hostPid());
       if (!managedMode.get(r.folder)) stagedDirs.add(agentsDir);
-      const instructions = useSettings.getState().settings.genUi.instructions;
-      const staged = await stageAgents(agentsDir, join(p.home, 'agents'), useFolderAgents ? folderAgents : null, { instructions });
+      const current = useSettings.getState().settings;
+      const staged = await stageAgents(agentsDir, join(p.home, 'agents'), useFolderAgents ? folderAgents : null, {
+        instructions: current.genUi.instructions,
+        roleModels: teamRoleRefs(current),
+      });
       lastStaged.set(r.folder, { staged, agentsDir });
       return { staged, agentsDir };
     },

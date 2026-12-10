@@ -21,7 +21,7 @@ import { useSettings } from '../../stores/settings.ts';
 import { useToasts } from '../../stores/toasts.ts';
 import { useDefaultAgent } from '../chat/AgentPicker.tsx';
 import { Badge } from '../kit/badge.tsx';
-import { AgentModelMenu } from '../chat/ChatMenus.tsx';
+import { AgentModelMenu, TeamRoleModels } from '../chat/ChatMenus.tsx';
 import { McpPanel } from './McpPanel.tsx';
 import { SkillsPanel } from './SkillsPanel.tsx';
 import { MemoryNavItem, MemoryPanel } from './MemoryPanel.tsx';
@@ -310,6 +310,8 @@ function AgentDetail({ agent, onBuilder }: { agent: AgentInfo; onBuilder(agent: 
 
   const tree = teamTree(config);
   const team = tree.length > 1 || !!tree[0]?.children.length;
+  // The members' models (1.1 M4) are written into the built-in team file only.
+  const builtInTeam = agent.name === 'team' && agent.source === 'built-in';
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4" aria-label={`Agent ${agent.name}`}>
@@ -321,7 +323,7 @@ function AgentDetail({ agent, onBuilder }: { agent: AgentInfo; onBuilder(agent: 
         {folderDefault === agent.name ? <Badge variant="outline">default in this folder</Badge> : null}
         <span className="ml-auto flex items-center gap-1 text-xs">
           <span className="text-muted-foreground">Model</span>
-          <AgentModelMenu agent={agent.name} team={team} />
+          <AgentModelMenu agent={agent.name} team={team} members={builtInTeam} />
         </span>
       </div>
       {agent.native ? <div className="rounded border p-2 text-xs break-all">Original configuration: {agent.path} <Button size="sm" variant="ghost" onClick={() => void open(agent.path)}>Open in editor</Button></div> : null}
@@ -362,6 +364,7 @@ function AgentDetail({ agent, onBuilder }: { agent: AgentInfo; onBuilder(agent: 
           <ul className="flex flex-col gap-1">{tree.map((n) => <TeamNodeView key={n.name} node={n} depth={0} />)}</ul>
         </section>
       ) : null}
+      {builtInTeam ? <TeamRoleModels onReload={control ? () => void workspaceActions().reloadAgents(control.folder) : null} /> : null}
       <McpPanel agent={agent.name} config={config} control={control} />
       <SkillsPanel agent={agent.name} config={config} control={control} />
       {agent.source === 'built-in' && text !== null ? <InstructionFiles yaml={text} /> : null}

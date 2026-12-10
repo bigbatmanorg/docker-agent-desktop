@@ -145,13 +145,29 @@ export async function writeSharedFiles(dir: string, instructions: boolean, ops: 
 }
 
 /**
+ * The built-in team file with the chosen model of each member (1.1 M4): `model: auto` under
+ * `coder:`, `reviewer:` or `researcher:` becomes the ref. Only the built-in file goes through here,
+ * whose layout test/staging-roles.test.ts pins, so a text replacement keeps every comment; a user's
+ * own team file is staged unchanged.
+ */
+export function withRoleModels(text: string, refs: Partial<Record<string, string>>): string {
+  let out = text;
+  for (const [role, ref] of Object.entries(refs)) {
+    if (!ref || !/^[a-z_-]+$/.test(role)) continue;
+    // A JSON string is a valid YAML double-quoted scalar, whatever the ref holds.
+    out = out.replace(new RegExp(`\n  ${role}:\n    model: auto\n`), () => `\n  ${role}:\n    model: ${JSON.stringify(ref)}\n`);
+  }
+  return out;
+}
+
+/**
  * Rebuilds stageDir with the winning file of each name as <name>.yaml and the `_desktop/` files
  * (built in a private folder, then swapped into place).
  * Returns where each staged agent came from. projectDir null leaves the folder's own agents out.
  */
 export async function stageAgents(
   stageDir: string, globalDir: string, projectDir: string | null,
-  opts: { instructions?: boolean; ops?: StageOps } = {},
+  opts: { instructions?: boolean; ops?: StageOps; /** The built-in team's members' models. */ roleModels?: Partial<Record<string, string>> } = {},
 ): Promise<StagedAgent[]> {
   const ops = opts.ops ?? fsStageOps;
   const builtIn: LayerFile[] = BUILT_IN_AGENTS.map((n) => ({ file: `${n}.yaml`, path: `/agents/${n}.yaml` }));
@@ -166,9 +182,10 @@ export async function stageAgents(
     for (const a of merged) {
       const target = join(staged, `${a.name}.yaml`);
       if (a.source === 'built-in') {
-        await ops.writeText(target, await ops.fetchText(a.path).catch((e: Error) => {
+        const text = await ops.fetchText(a.path).catch((e: Error) => {
           throw new Error(`built-in agent ${a.name} is missing from this build (${e.message})`);
-        }));
+        });
+        await ops.writeText(target, a.name === 'team' && opts.roleModels ? withRoleModels(text, opts.roleModels) : text);
       } else {
         await ops.copyFile(a.path, target);
       }

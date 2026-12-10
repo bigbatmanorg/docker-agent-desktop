@@ -3,7 +3,7 @@
 // Windows cannot open Radix dropdown triggers (seen in the 0.3 cycle on WebView2).
 import { Check, ChevronDown, Cpu, RefreshCw, Shield, ShieldOff } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { defaultModelName, defaultModelRef, modelLabel, modelRefFromInput, POLICIES, sessionPolicy } from '../../runtime/models.ts';
+import { defaultModelName, defaultModelRef, modelLabel, modelRefFromInput, POLICIES, sessionPolicy, TEAM_ROLES, type TeamRole } from '../../runtime/models.ts';
 import type { ModelChoice, SafetyPolicy } from '../../sdk/index.ts';
 import { useChatGPTModels } from '../../runtime/chatgpt-models.ts';
 import { endpointKey, endpointRequests, useEndpointModels } from '../../runtime/endpoint-models.ts';
@@ -182,8 +182,85 @@ export async function setAgentModel(agent: string, ref: string | null): Promise<
   });
 }
 
+/** Sets (or with null clears) the model of one member of the built-in team (1.1 M4). */
+export async function setRoleModel(role: TeamRole, ref: string | null): Promise<void> {
+  await useSettings.getState().update((cur) => {
+    const team = { ...(cur.roleModels.team ?? {}) };
+    if (ref) team[role] = ref;
+    else delete team[role];
+    return { roleModels: Object.keys(team).length ? { ...cur.roleModels, team } : {} };
+  });
+}
+
+const ROLE_TEXT: Record<TeamRole, string> = {
+  coder: 'Implements and tests changes',
+  reviewer: 'Reviews the diff, read-only',
+  researcher: 'Searches the code and the web',
+};
+
+/** The model picker of one member of the built-in team. */
+function RoleModelMenu({ role, onChanged }: { role: TeamRole; onChanged(): void }) {
+  const settings = useSettings((s) => s.settings);
+  const [open, setOpen, ref] = usePopover();
+  const [error, setError] = useState<string | null>(null);
+  const own = settings.roleModels.team?.[role] ?? null;
+  const removed = own !== null && providerRemoved(own, settings);
+  const pick = (r: string | null) => {
+    setOpen(false);
+    setError(null);
+    setRoleModel(role, r).then(onChanged, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  };
+  return (
+    <li>
+      <div className="flex flex-col gap-1" ref={ref}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="w-24 font-mono text-[12px]">{role}</span>
+        <button className={cn(triggerClass, 'h-7 w-fit')} aria-expanded={open} aria-label={`Model for ${role}`} onClick={() => setOpen(!open)}>
+          <Cpu className="size-3.5 text-muted-foreground" />
+          <span className="max-w-72 truncate">{own && !removed ? modelTriggerText(own, settings) : `Default (${defaultModelName(settings)})`}</span>
+          <ChevronDown className="size-3 text-muted-foreground" />
+        </button>
+        <span className="text-[11px] text-muted-foreground">{ROLE_TEXT[role]}</span>
+      </div>
+      {open ? (
+        <div role="group" aria-label={`Choose the model for ${role}`} className="flex w-80 flex-col gap-0.5 rounded-md border bg-popover p-1 shadow-md">
+          <ModelList chosen={removed ? null : own} onPick={pick} />
+        </div>
+      ) : null}
+      {removed ? <span className="text-[11px] text-destructive">The provider of {own} was removed; {role} uses the default model.</span> : null}
+      {error ? <span className="text-[11px] text-destructive" role="alert">{error}</span> : null}
+      </div>
+    </li>
+  );
+}
+
+/**
+ * The Agents screen's "Models" of the built-in team (1.1 M4): one model per member, written into the
+ * staged team file, so a change applies when the folder's runtime starts again.
+ */
+export function TeamRoleModels({ onReload }: { onReload: (() => void) | null }) {
+  const [changed, setChanged] = useState(false);
+  return (
+    <section aria-label="Models" className="flex flex-col gap-1.5">
+      <h3 className="text-[12px] font-semibold">Models</h3>
+      <p className="text-[11px] text-muted-foreground">The team lead uses the model above (or the chat's). Each member can run on its own model; "Default" is the default model.</p>
+      <ul className="flex flex-col gap-1.5">{TEAM_ROLES.map((r) => <RoleModelMenu key={r} role={r} onChanged={() => setChanged(true)} />)}</ul>
+      {changed ? (
+        <div role="status" className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+          Applies when this folder's agents are reloaded.
+          {onReload ? (
+            <button className={cn(triggerClass, 'h-6')} onClick={() => { setChanged(false); onReload(); }}>
+              <RefreshCw className="size-3" /> Reload agents
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 /** The Agents screen's "Model" of one agent (0.5 milestone 3). */
-export function AgentModelMenu({ agent, team }: { agent: string; team: boolean }) {
+export function AgentModelMenu({ agent, team, members = false }: { agent: string; team: boolean; /** The built-in team: its members have their own pickers. */ members?: boolean }) {
   const settings = useSettings((s) => s.settings);
   const [open, setOpen, ref] = usePopover();
   const [error, setError] = useState<string | null>(null);
@@ -207,7 +284,8 @@ export function AgentModelMenu({ agent, team }: { agent: string; team: boolean }
         </div>
       ) : null}
       <span className="text-[11px] text-muted-foreground">New chats with this agent start on it; existing chats keep their model.</span>
-      {team ? <span className="text-[11px] text-muted-foreground">Applies to the team lead. Its sub-agents keep <code>model: auto</code> (the default model).</span> : null}
+      {team && members ? <span className="text-[11px] text-muted-foreground">Applies to the team lead. The members' models are under Models.</span> : null}
+      {team && !members ? <span className="text-[11px] text-muted-foreground">Applies to the team lead. Its sub-agents keep the models their file names.</span> : null}
       {removed ? <span className="text-[11px] text-destructive">The provider of {own} was removed; new chats with this agent use the default model.</span> : null}
       {error ? <span className="text-[11px] text-destructive" role="alert">{error}</span> : null}
     </div>

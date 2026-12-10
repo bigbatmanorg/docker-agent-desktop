@@ -3,7 +3,7 @@
 import { create } from 'zustand';
 import { exists, readText, withLock, writeText } from '../platform/fs.ts';
 import { isWindows, join } from '../platform/paths.ts';
-import { parseAgentModels, type AgentModels } from '../runtime/models.ts';
+import { parseAgentModels, parseRoleModels, type AgentModels, type RoleModels } from '../runtime/models.ts';
 import { migrateProvider, parseDefaultModel, parseLegacyProvider, parseProviders, type ProviderEntry } from '../runtime/providers.ts';
 import { parseInstructionSources } from '../runtime/instructions.ts';
 import { parseSearchUrl } from '../runtime/websearch.ts';
@@ -53,6 +53,8 @@ export interface Settings {
   defaultModel: string | null;
   /** Each agent's own default model (0.5 milestone 3): agent name -> model ref. */
   agentModels: AgentModels;
+  /** The built-in team's members' models (1.1 M4); written into the staged team file. */
+  roleModels: RoleModels;
   defaultAgent: string;
   recentFolders: string[];
   theme: 'system' | 'light' | 'dark';
@@ -91,6 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
   providers: [],
   defaultModel: null,
   agentModels: {},
+  roleModels: {},
   defaultAgent: 'assistant',
   recentFolders: [],
   theme: 'system',
@@ -145,6 +148,7 @@ export function parseSettings(text: string | null): Settings {
     providers: migrated ? migrated.providers : parseProviders(raw.providers),
     defaultModel: migrated ? migrated.defaultModel : parseDefaultModel(raw.defaultModel),
     agentModels: parseAgentModels(raw.agentModels),
+    roleModels: parseRoleModels(raw.roleModels),
     defaultAgent: typeof raw.defaultAgent === 'string' && raw.defaultAgent ? raw.defaultAgent : DEFAULT_SETTINGS.defaultAgent,
     recentFolders: Array.isArray(raw.recentFolders) ? raw.recentFolders.filter((x): x is string => typeof x === 'string').slice(0, MAX_RECENT) : [],
     theme: raw.theme === 'light' || raw.theme === 'dark' ? raw.theme : 'system',

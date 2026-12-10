@@ -7,7 +7,7 @@ import { addRecentFolder, parseSettings } from '../src/stores/settings.ts';
 describe('settings', () => {
   test('missing or broken file gives defaults', () => {
     for (const t of [null, '', 'not json', '[1]']) {
-      expect(parseSettings(t)).toEqual({ schemaVersion: 1, providers: [], defaultModel: null, agentModels: {}, defaultAgent: 'assistant', recentFolders: [], theme: 'system', accent: 'blue', workspace: { folders: [], collapsed: [] }, chatView: { mode: 'compact', collapse: true, foldTurns: false }, genUi: { render: 'rich', instructions: true }, searchUrl: '', instructionSources: {}, execution: { managed: false }, cliConfig: false, updates: { check: true, skip: null }, newChat: { folder: null, agent: null } });
+      expect(parseSettings(t)).toEqual({ schemaVersion: 1, providers: [], defaultModel: null, agentModels: {}, roleModels: {}, defaultAgent: 'assistant', recentFolders: [], theme: 'system', accent: 'blue', workspace: { folders: [], collapsed: [] }, chatView: { mode: 'compact', collapse: true, foldTurns: false }, genUi: { render: 'rich', instructions: true }, searchUrl: '', instructionSources: {}, execution: { managed: false }, cliConfig: false, updates: { check: true, skip: null }, newChat: { folder: null, agent: null } });
     }
   });
   test('unknown fields are kept, invalid ones replaced', () => {
@@ -197,7 +197,7 @@ describe('chatView (0.5 milestone 13)', () => {
     expect(parseSettings('{"chatView":{"mode":"detailed","collapse":false,"foldTurns":true}}').chatView).toEqual({ mode: 'detailed', collapse: false, foldTurns: true });
     const old = '{"schemaVersion":1,"providers":[],"defaultModel":null,"agentModels":{},"defaultAgent":"assistant","recentFolders":["/p"],"theme":"dark","workspace":{"folders":["/p"],"collapsed":[]},"custom":7}';
     const s = parseSettings(old);
-    expect({ ...s, chatView: undefined, genUi: undefined, searchUrl: undefined, instructionSources: undefined, accent: undefined, execution: undefined, cliConfig: undefined, updates: undefined, newChat: undefined }).toEqual({ ...JSON.parse(old), chatView: undefined, genUi: undefined });
+    expect({ ...s, chatView: undefined, genUi: undefined, searchUrl: undefined, instructionSources: undefined, accent: undefined, execution: undefined, cliConfig: undefined, updates: undefined, newChat: undefined, roleModels: undefined }).toEqual({ ...JSON.parse(old), chatView: undefined, genUi: undefined });
     expect(s.updates).toEqual({ check: true, skip: null }); // 1.0.0: update check on by default
     expect(s.searchUrl).toBe(''); // 0.8 milestone 19: no web search until the user adds an address
   });

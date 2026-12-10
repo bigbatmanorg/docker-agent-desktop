@@ -51,6 +51,25 @@ Seen in the real run: the fixture folder sat inside this repository and inherite
 `"type": "module"`, so the coder also added a local `package.json`; the reviewer flagged it as
 untracked. That is the fixture's location, not a product defect.
 
+### M4 per-role models for the built-in team
+
+`settings.roleModels.team` holds a model for `coder`, `reviewer` and `researcher`; staging writes it
+into the built-in `team.yaml` (`model: "<ref>"` under the member) and leaves a user's own team file
+unchanged; a removed provider's ref is not written. The Agents page of the built-in team has a
+"Models" section with one picker per member and offers Reload agents after a change.
+
+Design change: the plan named the `yaml` package's document API. The rewrite only ever touches the
+shipped file, whose layout a test pins (`model: auto` right under each member), so a three-line text
+replacement keeps every comment without a new runtime dependency. A user's file is never rewritten.
+
+| Check | Result |
+| --- | --- |
+| Phase zero, pinned engine with the mock model: a member with `model: endpoint/<name>` sends its requests with that model | Verified (integration test below) |
+| Unit: `withRoleModels` (only the members' lines change, comments kept, quoted refs), staging (built-in only), `parseRoleModels`, `teamRoleRefs` (removed provider dropped), settings defaults; component tests of the Models section (save, Reload agents offered, Default clears, removed provider explained) | Verified |
+| Integration `test/integration/team.test.ts`: coder and reviewer requests carry `model-coder` and `model-reviewer`, the lead the default; with a chat model override the lead moves to it and the members stay on theirs | Verified, 5 of 5 in the file |
+| GUI check (built package, private display, mock model): Models section, coder picker, pick `mock-model-2` → settings saved and "Applies when this folder's agents are reloaded" with Reload agents → after reload the Team view shows `coder mock/mock-model-2` and the staged file has it; 4 screenshots read | Verified |
+| Real run with three local models behind the LAN gateway, through a logging proxy: lead `qwen4-low`, coder `qwen4-high`, reviewer `qwen4-none`; fixture bug fixed, `node test.js` printed `ok` | Verified (requests by role prompt: lead=qwen4-low, coder=qwen4-high, reviewer=qwen4-none; 70 s) |
+
 ## Frameless window (2026-12-10)
 
 The system title bar is gone (`borderless` in `neutralino.config.json`). The app draws its own bar

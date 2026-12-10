@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Roadmap 0.5 milestone 3: a model for each agent — the run-model rule, the Agents screen's Model
 // menu, "Use for <agent> by default", and the "+" picker.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 vi.mock('../src/runtime/chats.ts', async (orig) => {
@@ -28,7 +28,7 @@ import { useConversations, type ConversationEntry } from '../src/stores/conversa
 import { useRuntime } from '../src/stores/runtime.ts';
 import { DEFAULT_SETTINGS, parseSettings, useSettings, type Settings } from '../src/stores/settings.ts';
 import { useWorkspace, type WorkspaceActions } from '../src/stores/workspace.ts';
-import { AgentModelMenu, ModelMenu } from '../src/ui/chat/ChatMenus.tsx';
+import { AgentModelMenu, ModelMenu, TeamRoleModels } from '../src/ui/chat/ChatMenus.tsx';
 import { NewChatPage } from '../src/ui/chat/NewChatPage.tsx';
 
 const P = {
@@ -97,7 +97,7 @@ beforeEach(() => {
   runs.length = 0;
   useEndpointModels.setState({ lists: {}, runner: async () => ['brain', 'evil'] });
   useAgents.setState({ app: { home: '/home', bridge: '/b', runtime: '/r' } });
-  useSettings.setState({ settings: { ...DEFAULT_SETTINGS, ...P, agentModels: {}, workspace: { folders: [F], collapsed: [] } }, update });
+  useSettings.setState({ settings: { ...DEFAULT_SETTINGS, ...P, agentModels: {}, roleModels: {}, workspace: { folders: [F], collapsed: [] } }, update });
   useRuntime.setState({ folder: F, projects: { [F]: { state: 'running', api, agents: [
     { name: 'assistant', description: 'agent assistant', source: 'built-in', path: '/agents/assistant.yaml' },
     { name: 'team', description: 'agent team', source: 'built-in', path: '/agents/team.yaml' },
@@ -152,5 +152,35 @@ describe("an agent's model", () => {
     fireEvent.change(screen.getByLabelText('First message'), { target: { value: 'go' } });
     fireEvent.click(screen.getByLabelText('Send'));
     await waitFor(() => expect(startChat).toHaveBeenCalledWith(F, 'team', undefined, 'go', []));
+  });
+});
+
+describe("the built-in team's members' models (1.1 M4)", () => {
+  test('a member\'s model is saved in roleModels; Reload agents is offered; Default clears it', async () => {
+    const reload = vi.fn();
+    render(<><AgentModelMenu agent="team" team members /><TeamRoleModels onReload={reload} /></>);
+    expect(screen.getByText(/members' models are under Models/)).toBeTruthy();
+    const models = screen.getByRole('region', { name: 'Models' });
+    for (const r of ['coder', 'reviewer', 'researcher']) expect(within(models).getByLabelText(`Model for ${r}`).textContent).toContain('Default (brain)');
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(within(models).getByLabelText('Model for coder'));
+    fireEvent.click(await within(models).findByText('local/evil'));
+    await waitFor(() => expect(useSettings.getState().settings.roleModels).toEqual({ team: { coder: 'local/evil' } }));
+    expect(within(models).getByLabelText('Model for coder').textContent).toContain('evil');
+    // The lead's own model is untouched.
+    expect(useSettings.getState().settings.agentModels).toEqual({});
+    const note = await screen.findByRole('status');
+    expect(note.textContent).toContain('Applies when this folder\'s agents are reloaded');
+    fireEvent.click(within(note).getByText('Reload agents'));
+    expect(reload).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(models).getByLabelText('Model for coder'));
+    fireEvent.click(await within(await screen.findByRole('group', { name: 'Choose the model for coder' })).findByText(/^Default \(/));
+    await waitFor(() => expect(useSettings.getState().settings.roleModels).toEqual({}));
+  });
+  test('a member on a removed provider shows why it is on the default model', () => {
+    useSettings.setState({ settings: { ...useSettings.getState().settings, roleModels: { team: { reviewer: 'gone/m' } } } });
+    render(<TeamRoleModels onReload={null} />);
+    expect(screen.getByText(/The provider of gone\/m was removed; reviewer uses the default model/)).toBeTruthy();
+    expect(screen.getByLabelText('Model for reviewer').textContent).toContain('Default (brain)');
   });
 });

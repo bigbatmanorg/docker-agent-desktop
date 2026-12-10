@@ -14,7 +14,8 @@ import { builtinCalls, parseBlock } from '../src/client/openui-text.ts';
 import { splitResponse } from '../src/client/openui-split.ts';
 import { estimateTokens, EXAMPLES, openuiPrompt } from '../src/openui/prompt.ts';
 import { ACTIONS, COMPONENT_NAMES, componentTable } from '../src/openui/registry.ts';
-import { SHARED_FILES, PLAIN_POLICY, stageAgents, type StageOps } from '../src/runtime/staging.ts';
+import { SHARED_FILES, PLAIN_POLICY, stageAgents, withRoleModels, type StageOps } from '../src/runtime/staging.ts';
+import { TEAM_ROLES, parseRoleModels, teamRoleRefs } from '../src/runtime/models.ts';
 
 const shared = (name: string) => readFileSync(resolve('resources/agents/_desktop', name), 'utf8');
 
@@ -160,5 +161,47 @@ describe('stageAgents', () => {
     const ops = { ...nodeOps, fetchText: async (p: string) => (p.includes('_desktop') ? Promise.reject(new Error('HTTP 404')) : nodeOps.fetchText(p)) };
     await expect(stageAgents(f.stage, f.g, f.p, { ops })).rejects.toThrow(/HTTP 404/);
     expect(readdirSync(join(root, 'broken'))).not.toContain(expect.stringMatching(/staged/));
+  });
+});
+
+// 1.1 M4: the members of the built-in team on their own models.
+describe('stageAgents: the built-in team members\' models', () => {
+  const builtInTeam = () => readFileSync(resolve('resources/agents/team.yaml'), 'utf8');
+
+  test('withRoleModels changes only the members\' `model: auto` lines and keeps every comment', () => {
+    const text = builtInTeam();
+    const out = withRoleModels(text, { coder: 'gw/code-model', reviewer: 'other/review:7b', researcher: 'gw/r' });
+    const changed = out.split('\n').filter((l, i) => l !== text.split('\n')[i]);
+    expect(changed).toEqual(['    model: "gw/code-model"', '    model: "other/review:7b"', '    model: "gw/r"']);
+    expect(out.split('\n')).toHaveLength(text.split('\n').length);
+    // The lead keeps auto (it follows agentModels.team and the chat's model).
+    expect(out).toMatch(/\n {2}root:\n {4}model: auto\n/);
+  });
+
+  test('the shipped team file has `model: auto` right under each member, so every role can be rewritten', () => {
+    for (const role of TEAM_ROLES) expect(builtInTeam()).toMatch(new RegExp(`\\n  ${role}:\\n    model: auto\\n`));
+  });
+
+  test('a ref is written as a quoted YAML string; nothing for no refs', () => {
+    expect(withRoleModels(builtInTeam(), {})).toBe(builtInTeam());
+    expect(withRoleModels(builtInTeam(), { coder: 'gw/a "b" #c' })).toContain('\n  coder:\n    model: "gw/a \\"b\\" #c"\n');
+  });
+
+  test('staging writes the refs into the built-in team only; a user\'s own team file stays as it is', async () => {
+    const f = folders('roles');
+    await stageAgents(f.stage, f.g, f.p, { ops: nodeOps, roleModels: { coder: 'gw/c' } });
+    expect(readFileSync(join(f.stage, 'team.yaml'), 'utf8')).toContain('\n  coder:\n    model: "gw/c"\n');
+    expect(readFileSync(join(f.stage, 'assistant.yaml'), 'utf8')).toBe(readFileSync(resolve('resources/agents/assistant.yaml'), 'utf8'));
+    const own = builtInTeam().replace('Team lead', 'My team lead');
+    writeFileSync(join(f.g, 'team.yaml'), own);
+    await stageAgents(f.stage, f.g, f.p, { ops: nodeOps, roleModels: { coder: 'gw/c' } });
+    expect(readFileSync(join(f.stage, 'team.yaml'), 'utf8')).toBe(own);
+  });
+
+  test('settings: roleModels keeps only the team\'s roles and model refs; a removed provider\'s ref is not written', () => {
+    expect(parseRoleModels({ team: { coder: 'gw/c', reviewer: 'bad', qa: 'gw/q', researcher: 'x/y' }, other: { coder: 'gw/c' } })).toEqual({ team: { coder: 'gw/c', researcher: 'x/y' } });
+    for (const v of [null, [], 'x', { team: [] }, { team: {} }]) expect(parseRoleModels(v)).toEqual({});
+    const s = { providers: [{ id: 'gw', kind: 'custom' as const, label: 'GW', baseUrl: 'http://example.test', keyVar: null }], defaultModel: 'gw/m', roleModels: { team: { coder: 'gw/c', reviewer: 'gone/r' } } };
+    expect(teamRoleRefs(s)).toEqual({ coder: 'gw/c' });
   });
 });
