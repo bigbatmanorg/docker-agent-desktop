@@ -62,3 +62,29 @@ describe('agents written by "New agent"', () => {
     expect(t).not.toContain('add_prompt_files');
   });
 });
+
+// 1.1 M3: the team upgrade. The integration test (test/integration/team.test.ts) checks what the
+// engine makes of these entries; this pins them in the file and the texts.
+describe('built-in team (1.1 M3)', () => {
+  const team = agents(text('team.yaml'));
+  const prompt = (f: string) => readFileSync(`resources/agents/_desktop/${f}`, 'utf8');
+
+  test('git for the lead, the coder and the reviewer; the reviewer read-only without a shell; a loop limit of 3 everywhere', () => {
+    for (const name of ['root', 'coder', 'reviewer']) expect(team[name]).toContain('      - type: git\n');
+    expect(team.researcher).not.toContain('- type: git');
+    expect(team.reviewer).toContain('\n    readonly: true\n');
+    expect(team.reviewer).not.toContain('- type: shell');
+    for (const name of ['root', 'coder', 'reviewer', 'researcher']) expect(team[name]).toContain('\n    max_consecutive_tool_calls: 3\n');
+  });
+
+  test('the lead sizes the task, briefs with fixed parts, keeps one writer, reviews the diff and stops after two failed fixes', () => {
+    const lead = prompt('team-lead.md');
+    for (const s of ['**Quick**', '**Standard**', '**Complex**', '1. Goal:', '4. Done when:', 'One writer at a time', 'Review the actual diff', 'Stop after two failed attempts']) expect(lead).toContain(s);
+  });
+
+  test('every role reports in the same format', () => {
+    for (const f of ['team-lead.md', 'coder.md', 'reviewer.md', 'researcher.md']) expect(prompt(f)).toMatch(/Status: done/);
+    for (const f of ['team-lead.md', 'coder.md', 'researcher.md']) expect(prompt(f)).toContain('Open issues:');
+    expect(prompt('reviewer.md')).toContain('You cannot modify files or run commands');
+  });
+});

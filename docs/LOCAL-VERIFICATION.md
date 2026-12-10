@@ -32,6 +32,25 @@ the chat is created on Send and `settings.newChat` remembers the folder and agen
 Not checked in the window: "Choose a folder…" (native dialog; unit test only), a failed chat
 creation (unit tests only), dark theme.
 
+### M3 built-in team upgrade
+
+`team.yaml`: `git` toolset for the lead, coder and reviewer; the reviewer is `readonly: true` and
+lost its shell; `max_consecutive_tool_calls: 3` on all four. The four role prompts were rewritten
+(task size, a fixed brief, a fixed report, one writer, review of the diff, stop after two failed
+fixes); the Builder prompt describes the team, per-agent `model:`, `readonly`, `git` and `lsp`.
+The handoff's personal rules were not copied.
+
+| Check | Result |
+| --- | --- |
+| Phase zero, pinned engine v1.168.1: `debug config` keeps `readonly`, `git` and `max_consecutive_tool_calls`; `debug toolsets` lists for a `readonly: true` agent only the read-only file tools and `git_status/log/branches/show/blame` (no `shell`, `write_file`, `edit_file`, `create_directory`, `remove_directory`); the field meanings checked in the release's `agent-schema.json`; an `lsp` toolset parses | Verified |
+| `test/instruction-wiring.test.ts` (new block pinning the entries and the prompt contracts) | Verified, 18 tests with `builtin-permissions` |
+| Integration `test/integration/team.test.ts` (real helper and engine, mock model, the shipped `team.yaml`): the reviewer's model requests list no write or shell tool and its scripted `shell` call wrote nothing; the lead and coder have shell and git; six identical calls stop at 3 | Verified, 3 passed; mutation check (reviewer `readonly: false` with a shell, limit 0) made 2 of 3 fail |
+| Real run, local model `qwen4-low` behind the LAN gateway, shipped `team.yaml`, fixture git repo with a failing `node test.js` | Verified: the lead checked `git_status`, delegated to `coder` (edited `calc.js`, ran the test) and to `reviewer` (used only read-only tools: `git_status`, `git_log`, `git_show`, `git_blame`, reads), and reported Status / Changed files / Commands with exit codes / review verdict; `node test.js` printed `ok` afterwards; 65 s |
+
+Seen in the real run: the fixture folder sat inside this repository and inherited its
+`"type": "module"`, so the coder also added a local `package.json`; the reviewer flagged it as
+untracked. That is the fixture's location, not a product defect.
+
 ## Frameless window (2026-12-10)
 
 The system title bar is gone (`borderless` in `neutralino.config.json`). The app draws its own bar

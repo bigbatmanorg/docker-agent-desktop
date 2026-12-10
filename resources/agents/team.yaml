@@ -17,6 +17,9 @@ agents:
     skills: true
     add_environment_info: true
     add_date: true
+    # Ends a turn stuck in a loop: three identical tool calls in a row stop the agent (docker-agent's
+    # default is five; 1.1 M3).
+    max_consecutive_tool_calls: 3
     # Instruction files (roadmap 0.8 milestone 24): Docker Agent resolves the stack (Settings, Instructions)
     # at every start; this hook reads those files again on every turn.
     hooks:
@@ -27,6 +30,8 @@ agents:
     toolsets:
       - type: filesystem
       - type: shell
+      # Read-only git (status, log, branches, show, blame); `git diff` runs in the shell.
+      - type: git
       - type: todo
       - type: memory
         path: ${env.DOCKER_AGENT_DESKTOP_MEMORY_DB}
@@ -40,6 +45,7 @@ agents:
     model: auto
     description: Implements a described change in the codebase and tests it
     instruction_file: [_desktop/coder.md, _desktop/computer-use.md]
+    max_consecutive_tool_calls: 3
     skills:
       - name: browser-use
         description: How to drive the web browser with the agent_browser_* tools. Read it before the first browser task.
@@ -118,6 +124,7 @@ agents:
     toolsets:
       - type: filesystem
       - type: shell
+      - type: git
       - type: todo
       # Web search (roadmap 0.8 milestone 19): Docker Agent's server, calling the user's SearXNG at
       # DOCKER_AGENT_DESKTOP_SEARCH_URL (Settings, Web search). Search first, then read a page with fetch.
@@ -148,6 +155,10 @@ agents:
     description: Reviews a change for bugs, missing tests and unclear code without editing files
     instruction_file: [_desktop/reviewer.md]
     add_environment_info: true
+    # Read-only (1.1 M3): docker-agent lists and runs only the tools marked read-only, so the reviewer
+    # cannot change files or run commands. It reads files and git history; the diff comes in its brief.
+    readonly: true
+    max_consecutive_tool_calls: 3
     # Instruction files (roadmap 0.8 milestone 24): Docker Agent resolves the stack (Settings, Instructions)
     # at every start; this hook reads those files again on every turn.
     hooks:
@@ -157,7 +168,7 @@ agents:
           timeout: 10
     toolsets:
       - type: filesystem
-      - type: shell
+      - type: git
       - type: memory
         path: ${env.DOCKER_AGENT_DESKTOP_MEMORY_DB}
 
@@ -165,6 +176,7 @@ agents:
     model: auto
     description: Finds and summarises information from the codebase and the web
     instruction_file: [_desktop/researcher.md, _desktop/computer-use.md]
+    max_consecutive_tool_calls: 3
     skills:
       - name: browser-use
         description: How to drive the web browser with the agent_browser_* tools. Read it before the first browser task.
