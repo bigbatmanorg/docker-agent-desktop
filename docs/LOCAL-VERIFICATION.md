@@ -78,6 +78,23 @@ Windows can drift by a pixel per resize at fractional scaling; on Windows, Win+a
 snap the window (Windows does not snap a window without a caption; tried on the VM); dragging to
 a screen edge was not tried.
 
+## Release v1.0.0 (2026-12-10)
+
+Published https://github.com/bigbatmanorg/docker-agent-desktop/releases/tag/v1.0.0 from `7e2135e`
+with `npm run release` (engine binary set, so every update test ran) and `gh release edit
+--draft=false`, on the owner's go.
+
+| Check | Status |
+| --- | --- |
+| `npm run release`: type check, `npm test` 872 passed / 110 skipped, scope check, Go tests, `go vet` (Windows), build, update integration tests 4 of 4 | Verified |
+| Draft assets downloaded back: all five match `SHA256SUMS`; both installers carry 1.0.0; the Linux archive's `install.sh` adds the KWin rule | Verified |
+| `releases/latest` (API) serves `v1.0.0` | Verified |
+| Linux, private HOME: `curl … /releases/latest/download/install.sh \| sh`, then `--update`, then `--uninstall` (KWin rule added, then removed) | Verified |
+| Windows Server 2022 VM: `irm … /install.ps1 \| iex` (app folder, Start menu shortcut, `install-info.json` source `github`), then `-Uninstall` | Verified |
+
+Not verified from the published release: an update from 1.0.0 to a later version (none exists yet;
+covered by the local fake-GitHub tests below), Windows 10/11 desktop editions.
+
 ## Distribution (2026-12-10, `docs/DISTRIBUTION-PLAN.md`)
 
 Source: `cf05de1` plus the uncommitted distribution work, committed together with this section. Test
