@@ -1,0 +1,36 @@
+{"list":
+{
+  "schema_version": "1",
+  "plans": [
+    {
+      "scope": "shared",
+      "name": "notes",
+      "version": 1,
+      "updated_at": "2026-12-10T07:03:39Z"
+    },
+    {
+      "scope": "shared",
+      "name": "release",
+      "title": "Release plan",
+      "status": "in_progress",
+      "version": 2,
+      "updated_at": "2026-12-10T06:59:37Z"
+    }
+  ]
+}
+,"get":
+{
+  "schema_version": "1",
+  "plan": {
+    "scope": "shared",
+    "name": "release",
+    "title": "Release plan",
+    "status": "in_progress",
+    "content": "# Release\n\n- [ ] build\n- [x] tests\n",
+    "version": 2,
+    "updated_at": "2026-12-10T06:59:37Z"
+  }
+}
+,"not_found":
+{"schema_version":"1","error":{"code":"not_found","message":"shared plan \"nope\" not found","scope":"shared","name":"nope"}}
+}

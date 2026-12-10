@@ -3,7 +3,7 @@
 // the tools docker-agent gives each member, searchable, with their details. Opening or switching
 // the view starts nothing.
 // Since 1.2 M2 the app's own agent files can get and lose toolsets here (ToolsetEdit.tsx).
-import { Plus, Search, Trash2, Wrench } from 'lucide-react';
+import { ListChecks, Plus, Search, Trash2, Wrench } from 'lucide-react';
 import { useState } from 'react';
 import type { AgentFileConfig } from '../../client/api.ts';
 import { planAdd, planRemove } from '../../runtime/toolset-edit.ts';
@@ -14,6 +14,7 @@ import { Badge } from '../kit/badge.tsx';
 import { Button } from '../kit/button.tsx';
 import { Input } from '../kit/input.tsx';
 import { Spinner } from '../kit/misc.tsx';
+import { cn } from '../utils.ts';
 import { discoveryLine, ToolRow, useStagedDiscovery } from './tool-ui.tsx';
 
 function ToolList({ tools, label }: { tools: ToolInfo[]; label: string }) {
@@ -24,7 +25,7 @@ function ToolList({ tools, label }: { tools: ToolInfo[]; label: string }) {
   );
 }
 
-function ToolsetCard({ g, query, onRemove }: { g: ToolsetGroup; query: string; onRemove: (() => void) | null }) {
+function ToolsetCard({ g, query, onRemove, onOpenPlans }: { g: ToolsetGroup; query: string; onRemove: (() => void) | null; onOpenPlans: (() => void) | null }) {
   const shown = g.tools?.filter((t) => toolMatches(t, query)) ?? null;
   if (query && !shown?.length) return null;
   const label = g.name || g.type || '(no type)';
@@ -34,8 +35,13 @@ function ToolsetCard({ g, query, onRemove }: { g: ToolsetGroup; query: string; o
         <Badge variant="outline">{g.type || 'unknown type'}</Badge>
         {g.name ? <span className="font-medium">{g.name}</span> : null}
         {g.tools ? <span className="text-muted-foreground">{g.tools.length} {g.tools.length === 1 ? 'tool' : 'tools'}</span> : null}
+        {g.type === 'plan' && onOpenPlans ? (
+          <Button size="sm" variant="ghost" className={cn('h-6', !onRemove && 'ml-auto')} onClick={onOpenPlans}>
+            <ListChecks /> Open plans
+          </Button>
+        ) : null}
         {onRemove ? (
-          <Button size="sm" variant="ghost" className="ml-auto h-6" aria-label={`Remove toolset ${label}`} onClick={onRemove}>
+          <Button size="sm" variant="ghost" className={cn('h-6', !(g.type === 'plan' && onOpenPlans) && 'ml-auto')} aria-label={`Remove toolset ${label}`} onClick={onRemove}>
             <Trash2 /> Remove
           </Button>
         ) : null}
@@ -55,13 +61,13 @@ function ToolsetCard({ g, query, onRemove }: { g: ToolsetGroup; query: string; o
 
 interface MemberEdit { onRemove(g: ToolsetGroup): void; onAdd(): void; picker: React.ReactNode }
 
-function MemberSection({ m, team, query, edit }: { m: MemberTools; team: boolean; query: string; edit: MemberEdit | null }) {
+function MemberSection({ m, team, query, edit, onOpenPlans }: { m: MemberTools; team: boolean; query: string; edit: MemberEdit | null; onOpenPlans: (() => void) | null }) {
   const other = m.other?.filter((t) => toolMatches(t, query)) ?? [];
   // While searching, a member without a matching tool is left out (GUI check finding).
   if (query && !other.length && !m.toolsets.some((g) => g.tools?.some((t) => toolMatches(t, query)))) return null;
   const body = (
     <>
-      {m.toolsets.map((g, i) => <ToolsetCard key={`${g.type}|${g.name}|${i}`} g={g} query={query} onRemove={edit ? () => edit.onRemove(g) : null} />)}
+      {m.toolsets.map((g, i) => <ToolsetCard key={`${g.type}|${g.name}|${i}`} g={g} query={query} onRemove={edit ? () => edit.onRemove(g) : null} onOpenPlans={onOpenPlans} />)}
       {other.length ? (
         <div className="flex flex-col rounded-md border border-dashed px-2 py-1.5 text-xs" role="group" aria-label={`Other tools of ${m.member}`}>
           <span className="font-medium">Other tools</span>
@@ -88,7 +94,7 @@ function MemberSection({ m, team, query, edit }: { m: MemberTools; team: boolean
   );
 }
 
-export function ToolsPanel({ agent, config, control, file = null, editor = null, editNote = null }: {
+export function ToolsPanel({ agent, config, control, file = null, editor = null, editNote = null, onOpenPlans = null }: {
   agent: string; config: AgentFileConfig | null; control: AgentControl | null;
   /** A native configuration loaded in place: docker-agent reads it, not a staged copy. */
   file?: string | null;
@@ -96,6 +102,8 @@ export function ToolsPanel({ agent, config, control, file = null, editor = null,
   editor?: ToolsetEditor | null;
   /** Where toolsets of this agent are changed instead, when it cannot be edited here. */
   editNote?: string | null;
+  /** Opens the Plans page (shown on a plan toolset, 1.2 M4). */
+  onOpenPlans?: (() => void) | null;
 }) {
   const { discovery, running, blocked, discover } = useStagedDiscovery(control, agent, config, file);
   const [query, setQuery] = useState('');
@@ -165,7 +173,7 @@ export function ToolsPanel({ agent, config, control, file = null, editor = null,
       ) : null}
       {editNote ? <p className="text-[11px] text-muted-foreground">{editNote}</p> : null}
       {editError ? <pre role="alert" aria-label="Toolset change refused" className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-destructive/10 p-2 text-xs text-destructive">{editError}</pre> : null}
-      {members.map((m) => <MemberSection key={m.member} m={m} team={team} query={query} edit={memberEdit(m)} />)}
+      {members.map((m) => <MemberSection key={m.member} m={m} team={team} query={query} edit={memberEdit(m)} onOpenPlans={onOpenPlans} />)}
       {query && tools && !tools.some((a) => a.tools.some((t) => toolMatches(t, query))) ? <p className="text-xs text-muted-foreground">No tool matches “{query}”.</p> : null}
       {review && editor ? <ReviewDialog review={review} editor={editor} onClose={() => { setReview(null); setAdding(null); }} /> : null}
     </section>

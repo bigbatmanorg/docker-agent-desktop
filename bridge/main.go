@@ -84,6 +84,8 @@ func main() {
 		os.Exit(runToolsets(os.Stdin, out))
 	case "toolset-types":
 		os.Exit(runToolsetTypes(os.Stdin, out))
+	case "plans":
+		os.Exit(runPlans(os.Stdin, out))
 	case "skills":
 		os.Exit(runSkills(os.Stdin, out))
 	case "oauth":

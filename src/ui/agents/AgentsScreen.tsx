@@ -26,10 +26,13 @@ import { McpPanel } from './McpPanel.tsx';
 import { ToolsPanel } from './ToolsPanel.tsx';
 import { SkillsPanel } from './SkillsPanel.tsx';
 import { MemoryNavItem, MemoryPanel } from './MemoryPanel.tsx';
+import { PlansNavItem, PlansPanel } from './PlansPanel.tsx';
 import { NativeSourcePicker } from './NativeSourcePicker.tsx';
 
 /** The Agents screen's selection that shows the shared memory instead of an agent. */
 const MEMORY_VIEW = '\u0000memory';
+/** The same for the shared plans (1.2 M4). */
+const PLANS_VIEW = '\u0000plans';
 
 import { Button } from '../kit/button.tsx';
 import { confirmAction } from '../kit/confirm.tsx';
@@ -410,6 +413,7 @@ function AgentDetail({ agent, onBuilder }: { agent: AgentInfo; onBuilder(agent: 
             setText(after);
           },
         } : null}
+        onOpenPlans={() => select(PLANS_VIEW)}
         editNote={agent.native
           ? 'To change toolsets, edit the original configuration (Open in editor).'
           : agent.source === 'built-in' ? 'A built-in agent: to change its toolsets, save a copy with Edit YAML or use Change with builder.' : null}
@@ -579,12 +583,15 @@ export function AgentsScreen() {
           ))}
           <div className="mt-1 border-t pt-1">
             <MemoryNavItem active={selected === MEMORY_VIEW} onClick={() => select(MEMORY_VIEW)} />
+            <PlansNavItem control={control} active={selected === PLANS_VIEW} onClick={() => select(PLANS_VIEW)} />
           </div>
         </nav>
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         {selected === MEMORY_VIEW ? (
           <MemoryPanel />
+        ) : selected === PLANS_VIEW ? (
+          <PlansPanel control={control} />
         ) : agent ? (
           <AgentDetail key={agent.name + agent.path} agent={agent} onBuilder={(a) => void openBuilder(builderPrompt(a))} />
         ) : (

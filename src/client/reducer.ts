@@ -164,6 +164,8 @@ export class RunState {
    * `agent_info` (the agent that runs now, which wins).
    */
   agentModels = new Map<string, string>();
+  /** How many `plan_changed` events the turn had (1.2 M4: the Plans page reads the list again). */
+  planChanges = 0;
   /** Every `model_fallback` of the turn, in order (1.2 M3). */
   fallbacks: { agent: string | null; failed: string; fallback: string; reason: string; attempt: number; maxAttempts: number }[] = [];
   toolsetInfo: { availableTools: number; loading: boolean } | null = null;
@@ -756,6 +758,7 @@ export class RunState {
         this.push({ kind: 'notice', level: 'info', eventType: e.type, text: e.running ? 'Background agents running' : 'Background agents idle', raw }, e.session_id, 'explicit', ctx.agent, at);
         break;
       case 'plan_changed':
+        this.planChanges++;
         this.push({ kind: 'notice', level: 'info', eventType: e.type, text: `Plan ${e.name} ${e.action}${e.version !== undefined ? ` (v${e.version})` : ''}`, raw }, ctx.sessionId, ctx.attribution, ctx.agent, at);
         break;
       case 'session_recovered': {

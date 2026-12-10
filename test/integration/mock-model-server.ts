@@ -275,6 +275,14 @@ export const DEFAULT_SCENARIOS: Record<string, MockScenario> = {
       { kind: 'text', chunks: Array.from({ length: 20 }, (_, i) => `step${i} `), delayMs: 150 },
     ],
   },
+  // Plan toolset (1.2 M4): write a shared plan, then set its status (two plan_changed events).
+  plan: {
+    steps: [
+      { kind: 'tools', calls: [{ name: 'write_plan', args: { name: 'gui-release', title: 'GUI release plan', content: '# Release\n\n- [x] build\n- [ ] check on Windows\n\nSee [the notes](https://example.test/notes).\n' } }] },
+      { kind: 'tools', calls: [{ name: 'set_plan_status', args: { name: 'gui-release', status: 'in_progress' } }] },
+      { kind: 'text', chunks: ['Plan written.'] },
+    ],
+  },
   // Unknown ids only: update_todos fails with not_found and changes nothing.
   todobad: {
     steps: [

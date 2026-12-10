@@ -17,6 +17,7 @@ import (
 //	DOCKER_AGENT_DESKTOP_FAKE_ENGINE=sleep      sleeps 30 s
 //	DOCKER_AGENT_DESKTOP_FAKE_ENGINE=stdout:<t> prints <t> (\n for newlines) and exits 0
 //	DOCKER_AGENT_DESKTOP_FAKE_ENGINE=exit:<n>:<t> prints <t> to stdout and exits n
+//	DOCKER_AGENT_DESKTOP_FAKE_ENGINE=stderr:<n>:<t> prints <t> to stderr and exits n
 func TestMain(m *testing.M) {
 	mode := os.Getenv("DOCKER_AGENT_DESKTOP_FAKE_ENGINE")
 	if mode == "" {
@@ -40,6 +41,12 @@ func TestMain(m *testing.M) {
 		time.Sleep(30 * time.Second)
 	case strings.HasPrefix(mode, "stdout:"):
 		fmt.Print(strings.ReplaceAll(strings.TrimPrefix(mode, "stdout:"), `\n`, "\n"))
+	case strings.HasPrefix(mode, "stderr:"):
+		parts := strings.SplitN(mode, ":", 3)
+		var n int
+		fmt.Sscanf(parts[1], "%d", &n)
+		fmt.Fprint(os.Stderr, strings.ReplaceAll(parts[2], `\n`, "\n"))
+		os.Exit(n)
 	case strings.HasPrefix(mode, "exit:"):
 		parts := strings.SplitN(mode, ":", 3)
 		var n int

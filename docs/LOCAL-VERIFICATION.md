@@ -97,6 +97,36 @@ Not checked: a catalog provider without its key in the CLI `.env` (fails at the 
 before); Windows. Backlog: a chat header says "Default (…)" for an agent whose file sets its own
 model (existing wording; "Default" there means no override).
 
+### M4 read-only plans browser
+
+New bridge command `plans` (`bridge/plans.go`): only `list` and `get`, `--json`, the runtime's
+config/data/cache folders, 30 s limit, the plan name checked against docker-agent's rule and
+passed after `--`; docker-agent's JSON error code comes back as `reason` (`not_found`, or
+`timeout`). The Agents screen has **Plans** under Memory when plans exist (or the list failed),
+and a `plan` toolset card offers **Open plans**: name, title, status, version and time; a selected
+plan shows as chat Markdown. A `plan_changed` event in a chat marks the list stale; the open page
+reads it again at most every 3 s, and the open plan again when its version changed. Decision: the
+nav item is not shown just because some agent has a `plan` toolset (that needs every agent's
+configuration); the toolset card's button covers it.
+
+Fact check (pinned v1.168.1, scratch folders, telemetry off): `plans list|get --json` print
+`schema_version` "1"; a missing plan writes `{"error":{"code":"not_found",…}}` to stderr, exit 1;
+everything after `--` is an argument; the plan toolset's tools are `write_plan`, `read_plan`,
+`update_plan_from_file`, `export_plan_to_file`, `set_plan_status`, `get_plan_status` (fixture
+`test/fixtures/plans-v1.168.1.json`).
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit` | Verified, 0 errors |
+| Unit tests (`npx vitest run`) | Verified: 957 passed, 119 skipped (integration), 0 failed |
+| Go (`go vet`, `go test ./...`): arguments of list and get (name after `--`), refused actions and names (no engine run), error code, time-out, secret redaction | Verified |
+| New tests: `test/plans.test.tsx` (parser on the recorded output and bad input, error texts, reducer counts `plan_changed`, nav item, list/select/Markdown, missing plan, list error not shown as empty, stale refresh throttled and the open plan re-read) | Verified |
+| Integration `test/integration/plans.test.ts` (real bridge and engine, mock model scenario `[[plan]]`): the agent writes a plan, 2 `plan_changed`, the bridge lists and reads it, `not_found` for a missing one | Verified: 1 of 1 |
+| GUI check (`.work/drive/flow-1.2.sh seedplans … m4`, global agent `planner`), 3 screenshots read | Verified: no Plans item before a plan; "Open plans" on the plan toolset opens the empty page; the chat shows `write_plan`, `set_plan_status` and both `plan_changed` notices; then "Plans (1)" lists "GUI release plan · gui-release · in progress · v2" and the content renders (heading, task boxes, link) |
+
+Not checked in the window: the stale refresh while the page is open (a plan cannot change while
+the Agents screen is in front; unit test only), a failing list (unit test only), Windows.
+
 ## 1.1 (2026-12-10, `docs/PLAN-1.1.md`)
 
 ### M1 left panel and pages, M2 New chat page

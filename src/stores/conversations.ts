@@ -11,6 +11,7 @@ import { historyToItems } from '../client/history.ts';
 import type { RunState, TimelineItem } from '../client/reducer.ts';
 import { TurnController } from '../client/turn.ts';
 import { isActiveRun, isManagedApi, type ManagedRun } from '../client/managed.ts';
+import { usePlans } from './plans.ts';
 import { useRuns } from './runs.ts';
 import type { DockerAgentApi, ResumeConfirmation } from '../client/api.ts';
 import { log } from '../log.ts';
@@ -232,6 +233,7 @@ export const useConversations = create<ConversationsStore>((set, get) => {
   /** A turn controller whose changes reach the chat. `mine`: the chat entry still holds this turn. */
   const newTurn = (id: string, folder: string): { turn: TurnController; mine: () => boolean } => {
     let lastTitle: string | null = null;
+    let planChanges = 0;
     const askedFor = new Set<string>();
     // This turn may outlive its chat entry (reset() after a restart, remove()): its callbacks
     // touch the store only while the entry still holds this turn (review U10).
@@ -245,6 +247,10 @@ export const useConversations = create<ConversationsStore>((set, get) => {
         const seen = new Set(turn.state.items.filter((i) => i.kind === 'user').slice(1).map((i) => (i as { text: string }).text));
         const left = cur.pending.filter((p) => !seen.has(p.text));
         if (left.length !== cur.pending.length) patch(id, { pending: left });
+      }
+      if (turn.state.planChanges > planChanges) {
+        planChanges = turn.state.planChanges;
+        usePlans.getState().markChanged();
       }
       const t = turn.state.title;
       if (t && t !== lastTitle) {

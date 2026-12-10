@@ -64,7 +64,9 @@ func TestToolsetTypesArgsFailureAndTimeLimit(t *testing.T) {
 	old := toolsetTypesLimit
 	toolsetTypesLimit = 500 * time.Millisecond
 	defer func() { toolsetTypesLimit = old }()
-	code, ev, _ = lastEvent(func(e *emitter) int { return runToolsetTypes(strings.NewReader(engineLine(fakeEngine(t, "sleep"), nil)), e) })
+	code, ev, _ = lastEvent(func(e *emitter) int {
+		return runToolsetTypes(strings.NewReader(engineLine(fakeEngine(t, "sleep"), nil)), e)
+	})
 	if code != 1 || !strings.Contains(ev["message"].(string), "did not finish") {
 		t.Fatalf("code %d %v", code, ev)
 	}

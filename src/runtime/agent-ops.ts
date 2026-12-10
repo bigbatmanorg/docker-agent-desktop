@@ -11,7 +11,7 @@ import { writeSharedFiles } from './staging.ts';
  * Runs `docker-agent-desktop-bridge <command>` (a constant word) with one JSON line on stdin. Returns the error
  * message or null, and the `output` field of the done event.
  */
-async function helperRun(bridge: string, command: 'open' | 'check-agent' | 'git' | 'title' | 'doctor' | 'aliases' | 'toolsets' | 'toolset-types' | 'skills' | 'oauth' | 'chatgpt' | 'search-test' | 'update-check' | 'update-start', request: object): Promise<{ error: string | null; reason?: string; output: string; done: Record<string, unknown> }> {
+async function helperRun(bridge: string, command: 'open' | 'check-agent' | 'git' | 'title' | 'doctor' | 'aliases' | 'toolsets' | 'toolset-types' | 'plans' | 'skills' | 'oauth' | 'chatgpt' | 'search-test' | 'update-check' | 'update-start', request: object): Promise<{ error: string | null; reason?: string; output: string; done: Record<string, unknown> }> {
   const proc = await spawnHelper(bridge, [command]);
   let error: string | null = null;
   let reason: string | undefined;
@@ -114,6 +114,16 @@ export async function listToolsets(bridge: string, req: EngineRun & { file: stri
 export async function listToolsetTypes(bridge: string, req: EngineRun): Promise<string> {
   const r = await helperRun(bridge, 'toolset-types', req);
   if (r.error) throw new Error(r.error);
+  return r.output;
+}
+
+/**
+ * `docker-agent plans list|get --json` with the runtime's folders (1.2 M4, read-only). A failure
+ * throws an Error whose `reason` is docker-agent's error code ("not_found", ...) or "timeout".
+ */
+export async function readPlans(bridge: string, req: EngineRun & { action: 'list' } | EngineRun & { action: 'get'; name: string }): Promise<string> {
+  const r = await helperRun(bridge, 'plans', req);
+  if (r.error) throw Object.assign(new Error(r.error), { reason: r.reason ?? null });
   return r.output;
 }
 
