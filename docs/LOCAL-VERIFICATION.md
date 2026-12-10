@@ -125,9 +125,11 @@ No blocker, no important finding. Ten minor findings:
 
 Found in the Windows GUI check, not changed by 1.1 (window code is unchanged since 1.0):
 
-- On a 150 % scaled screen (2291 × 1292) the window opens at (1058, 544) device pixels, so most of
-  it is past the right and bottom edges; the "center" placement uses device pixels for the screen and
-  scaled pixels for the window. Backlog for a fix after 1.1.0.
+- Withdrawn (checked the same day): the screenshots seemed to show the window mostly past the right
+  and bottom edges at 150 % scaling. A probe in the app showed the display is 3436 × 1938 physical
+  pixels (`computer.getDisplays`, 144 dpi) and the 1320 × 850 window sits at (1058, 544), which is
+  exactly centred. The screenshot script is not DPI-aware and captured only the top-left
+  2291 × 1292 pixels. No app change.
 - The first start's Chrome for Testing download (about 680 MB, Browser toolset) keeps running after
   the window closes and finished on its own. Existing 1.0 behaviour.
 
