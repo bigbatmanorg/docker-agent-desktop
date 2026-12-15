@@ -74,10 +74,10 @@ async function runTurn(t: TurnController, agentId: string, text: string, decide:
   while (t.active) {
     await waitFor(() => t.state.status === 'waiting-approval' || !t.active, 240_000, 'approval or end');
     if (!t.active) break;
-    const [sessionId, pending] = [...t.state.approvals.entries()][0]!;
+    const pending = [...t.state.approvals.values()][0]!;
     const tool = pending.toolName;
     asked.push(tool);
-    await t.approve(decide(tool), { sessionId });
+    await t.approve(decide(tool));
     await waitFor(() => t.state.status !== 'waiting-approval' || !t.active, 60_000, 'resumed');
   }
   await t.finished;

@@ -162,6 +162,53 @@ Checked on 2026-12-04 in the pinned source and with the real runtime
 - A session that has run keeps its tools and MCP processes alive until it is deleted or the server
   exits. **[source]**
 
+### Several prompts waiting on POST /resume (2026-12-15)
+
+Read at v1.168.1 and v1.171.0 (unchanged between them); run with the mock model on both
+(`test/integration/parallel-approvals.test.ts`).
+
+- **The answer names no call.** `POST /resume` carries `confirmation`, `reason`, `tool_name`;
+  `toolexec.ResumeRequest` has no tool-call id, and `tool_call_confirmation` of a sub-agent carries no
+  `session_id`. **[source]**
+- **One resume channel per runtime, one prompt lock per dispatcher.** `LocalRuntime.resumeChan` is a
+  channel with a buffer of 1 (`pkg/runtime/runtime.go`); every dispatcher of the runtime and the step
+  limit (`enforceMaxIterations`, `pkg/runtime/loop_steps.go`) wait on it. `askUser`
+  (`pkg/runtime/toolexec/dispatcher.go`) holds a mutex of its own dispatcher while it waits, so one
+  agent asks one thing at a time, but each `transfer_task` of a parallel batch runs its own
+  dispatcher: two sub-agents can wait at once, and the step limit does not take that lock at all.
+  **[source]** **[run]**
+- **Who gets an answer.** `Resume` sends without blocking: a prompt already parked on the channel
+  receives it (Go hands it to the receiver that has waited longest); otherwise it goes into the
+  buffer, and when the buffer is full it is **dropped** with only a debug log — the HTTP request
+  still answers 200 `session resumed`. Before publishing a prompt, the runtime empties the buffer
+  (`armResume`), so an answer that arrived with nobody waiting is discarded by the next prompt.
+  **[source]**
+- **Side effects of the verb land on the session that takes it.** `approve-tool` adds the pattern to
+  the session of the call that received it (`resumeVerdict`) and the server also adds it to the
+  root session (`SessionManager.ResumeSession`); `approve-balanced`/`approve-autonomous` change the
+  policy of the receiving session and of the root. With several prompts waiting, the pattern or
+  policy may end up on another sub-agent's session than the one shown. **[source]**
+- After an answer the runtime emits, for that call, `tool_call` then `tool_call_response`
+  (approve) or a `tool_call_response` with "The user rejected the tool call." (reject). These are
+  the only signs of which prompt took an answer. **[source]** **[run]**
+
+What Docker Agent does (since 2026-12-15): every waiting prompt is kept (keyed by tool call id);
+while more than one request waits for `/resume` (approvals and the step limit), only "approve all
+shown" and "reject all shown" are offered, applied to all of them; answers are sent one at a time,
+each after the runtime acted on the previous one, and the batch stops if anything new waits. An
+answer the runtime applies to a call that had none from this window is shown as a warning, and
+the call it was meant for is asked again.
+
+What the engine still cannot guarantee, and Docker Agent cannot fix from outside:
+
+- A prompt published between Docker Agent's last check and the arrival of its next answer can take
+  that answer (the window is the event's way through the stream, milliseconds). Because every
+  answer of a joint decision is the same, this only matters when that prompt was never seen; the
+  call that was meant is then asked again and a warning names both.
+- Approving one call while another waits cannot be done safely at all, nor "always allow" or a
+  safety mode for one of several; these need a call id in the resume request upstream.
+- The step limit's answer leaves no event that names it; it is sent last.
+
 ## Model per chat
 
 - `POST /api/sessions/:id/agent/:agent` accepts `"model": "<provider>/<name>"`

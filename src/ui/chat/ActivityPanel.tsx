@@ -182,7 +182,7 @@ export function AgentsTab({ entry }: { entry: ConversationEntry }) {
             <span className="font-medium">{nameOf(n.sessionId, n.agent)}</span>
             {st?.agentModels.get(nameOf(n.sessionId, n.agent)) ? <span className="break-all font-mono text-[11px] text-muted-foreground">{st.agentModels.get(nameOf(n.sessionId, n.agent))}</span> : null}
             {live && n.streaming ? <Badge variant="primary">working</Badge> : null}
-            {live && st!.approvals.has(n.sessionId) ? <Badge variant="warning">waits for approval</Badge> : null}
+            {live && [...st!.approvals.values()].some((a) => a.sessionId === n.sessionId) ? <Badge variant="warning">waits for approval</Badge> : null}
             {live && [...st!.elicitations.values()].some((e) => e.sessionId === n.sessionId) ? <Badge variant="warning">waits for input</Badge> : null}
           </div>
           {tree(n.sessionId, depth + 1)}

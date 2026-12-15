@@ -56,7 +56,7 @@ describe.skipIf(!haveRuntime)('shared memory of the built-in agents', () => {
     await waitFor(() => t.state.status === 'waiting-approval' || !t.active, 20_000, 'approval or end');
     if (t.active) {
       asked = true;
-      await t.approve('reject', { sessionId: [...t.state.approvals.keys()][0]! });
+      await t.approve('reject');
     }
     await t.finished;
     const responses = t.state.items.filter((i) => i.kind === 'tool').map((i) => i as unknown as { name: string; response: string | null });

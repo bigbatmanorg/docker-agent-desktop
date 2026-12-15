@@ -14,7 +14,7 @@ import { chatAgent, useConversations, visibleItems } from '../../stores/conversa
 import { Badge } from '../kit/badge.tsx';
 import { Button } from '../kit/button.tsx';
 import { EmptyState, Spinner } from '../kit/misc.tsx';
-import { ApprovalPanel } from './ApprovalPanel.tsx';
+import { ApprovalPanel, JointApprovalPanel } from './ApprovalPanel.tsx';
 import { ApplyCard } from './ApplyCard.tsx';
 import { ChooseAgent } from './AgentPicker.tsx';
 import { Composer } from './Composer.tsx';
@@ -127,6 +127,9 @@ export function ConversationView({ sessionId }: { sessionId: string }) {
   // Approval, step-limit and question panels only while the turn runs (review U2).
   const live = !!entry.turn?.active;
   const approvals = state && live ? [...state.approvals.values()] : [];
+  // Everything answered through POST /resume; several at once can only be answered together.
+  const waiting = state && live ? state.waitingKeys() : [];
+  const joint = waiting.length > 1;
   const title = state?.title ?? entry.session?.title ?? 'Untitled chat';
   const agent = chatAgent(sessionId);
   return (
@@ -273,11 +276,13 @@ export function ConversationView({ sessionId }: { sessionId: string }) {
             <AlertTriangle className="mt-0.5 size-4 shrink-0" /> <span className="min-w-0 break-words">{entry.lastError}</span>
           </div>
         ) : null}
-        {live && state?.iterationLimit ? <IterationLimitPanel sessionId={sessionId} max={state.iterationLimit.max} /> : null}
+        {live && state?.iterationLimit && !joint ? <IterationLimitPanel sessionId={sessionId} max={state.iterationLimit.max} /> : null}
         <ApplyCard folder={entry.folder} />
-        {approvals.map((a) => (
-          <ApprovalPanel key={`${a.sessionId}|${a.toolCallId}`} sessionId={sessionId} approval={a} />
-        ))}
+        {joint ? (
+          <JointApprovalPanel sessionId={sessionId} approvals={approvals} limit={state?.iterationLimit ?? null} keys={waiting} />
+        ) : (
+          approvals.map((a) => <ApprovalPanel key={a.toolCallId} sessionId={sessionId} approval={a} />)
+        )}
         {agent ? <Composer entry={entry} /> : <ChooseAgent sessionId={sessionId} folder={entry.folder} />}
       </div>
       {activity ? <ActivityPanel entry={entry} onClose={() => setActivity(false)} /> : null}

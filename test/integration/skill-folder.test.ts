@@ -130,7 +130,7 @@ describe.skipIf(!haveRuntime)('builder: stage a skill folder (1.1 M5)', () => {
       await waitFor(() => t.state.status === 'waiting-approval' || !t.active, 30_000, 'approval or end');
       if (!t.active) break;
       asked = true;
-      await t.approve('approve', { sessionId: [...t.state.approvals.keys()][0]! });
+      await t.approve('approve');
     }
     await t.finished;
     const tools = t.state.items.filter((i) => i.kind === 'tool').map((i) => i as unknown as { name: string; response: string | null; isError: boolean });

@@ -8,6 +8,56 @@ Third pass, 2026-12-10: clean-up and the final checks on three machines with a r
 
 Status words: **Verified** (ran, result seen), **Not run**, **Partial**, **Not applicable**.
 
+## Two sub-agents waiting for an approval at once (2026-12-15, Linux, not released)
+
+Problem: a lead that sends two `transfer_task` calls in one message, whose sub-agents both call a
+tool that asks, makes docker-agent wait on two prompts that one resume answers without naming the
+call (DOCKER-AGENT-FACTS, "Several prompts waiting on POST /resume"). The app kept one approval per
+inferred session, so the second replaced the first; approving the one shown could run the other,
+and the other prompt then never closed.
+
+Fixed in the app:
+- `src/client/reducer.ts`: approvals keyed by tool call id, all kept; `waitingKeys()` lists every
+  request answered through `/resume` (approvals and the step limit). A call the runtime acts on
+  while it had no decision from here, while a decision from here is still untaken, is reported as
+  a warning and the call that decision was for waits again.
+- `src/client/turn.ts` `approve`: the caller names the requests it showed (`shown`); refused if the
+  waiting set differs. One request: every verb as before. Several: only `approve` or `reject`,
+  one resume per request, each sent after the runtime acted on the previous one (never two
+  answers into the size-1 buffer), stopping if a new request appeared. `answerIterationLimit` is
+  refused while approvals wait too. No automatic approval anywhere.
+- `src/ui/chat/ApprovalPanel.tsx` `JointApprovalPanel`, used by `ConversationView` when several
+  wait: lists every request (agent, tool, arguments, hints, the step limit), offers "Approve all N"
+  and "Reject all N…" (one optional reason), no Alt+Y; its buttons stay off for 0.8 s after it
+  appears or its list changes. The single panel sends its own tool call id. The Activity panel marks
+  a sub-agent as waiting when the approval could be attributed to its session.
+- Background service: approvals go to docker-agent through the same API (`ManagedApi` inherits
+  `resume`), and the panel is built from the replayed journal, so nothing differs. Replayed calls
+  answered by an earlier window carry no decision from this one and raise no warning.
+
+Evidence:
+- **Verified** `test/parallel-approvals.test.ts` (unit; a fake engine with the runtime's channel
+  rules: FIFO hand-off, buffer of 1, drop when full, `armResume`): both prompts kept; single
+  decisions refused and nothing sent; approve all and reject all reach both calls, the second
+  answer only after the first was acted on; a third prompt after display refuses the shown set; a
+  prompt that arrives while answering stops the batch; a misrouted answer is shown and the meant
+  call asked again; approval plus step limit answered together; one waiting request keeps
+  always-allow. Panel tests in `test/approval-focus.test.tsx`.
+- **Verified** `test/integration/parallel-approvals.test.ts` with the mock model, 3 rounds approve
+  all (both files written, both calls `done`, turn finished) and 3 rounds reject all (no file, both
+  `rejected` with the reason), no misroute warning, on v1.168.1 (pinned) and v1.171.0 (Docker CLI
+  plugin); with `chat`, `team` and `teams` also on v1.171.0: 27 passed.
+- **Verified** typecheck clean; unit suite 98 files passed; integration suite on v1.168.1: 33 files,
+  124 passed, 1 skipped.
+- **Not verified**: the joint panel in a running app window (component tests only); a real model;
+  Windows; the background service with two waiting prompts (no test drives it; the code path is
+  the same).
+
+What the engine still cannot guarantee: a prompt published in the few milliseconds between the
+last check and an answer's arrival can take that answer; one of several calls cannot be approved
+on its own, nor "always allow" given for one of several. An upstream issue text is drafted (not
+posted) in the session notes.
+
 ## 1.2 (2026-12-10, `docs/PLAN-1.2.md`)
 
 ### M1 tools in the Agents screen

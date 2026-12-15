@@ -9,7 +9,7 @@ import { useBuilder } from './builder.ts';
 import { AgentClientError } from '../client/errors/index.ts';
 import { historyToItems } from '../client/history.ts';
 import type { RunState, TimelineItem } from '../client/reducer.ts';
-import { TurnController } from '../client/turn.ts';
+import { TurnController, type ApproveOptions } from '../client/turn.ts';
 import { isActiveRun, isManagedApi, type ManagedRun } from '../client/managed.ts';
 import { usePlans } from './plans.ts';
 import { useRuns } from './runs.ts';
@@ -125,7 +125,8 @@ interface ConversationsStore {
   /** PATCH /safety-policy and re-read the session. */
   setPolicy(id: string, policy: SafetyPolicy): Promise<void>;
   cancel(id: string): Promise<void>;
-  approve(id: string, confirmation: ResumeConfirmation, opts?: { reason?: string; toolName?: string; sessionId?: string }): Promise<void>;
+  /** Answers the waiting approvals; `opts.shown` = the requests the user saw (TurnController.approve). */
+  approve(id: string, confirmation: ResumeConfirmation, opts?: ApproveOptions): Promise<void>;
   answerElicitation(id: string, key: string, action: 'accept' | 'decline' | 'cancel', content: Record<string, unknown> | null): Promise<void>;
   answerLimit(id: string, decision: 'continue' | 'stop'): Promise<void>;
   /** Asks the runtime again about a turn whose state is unknown. */
