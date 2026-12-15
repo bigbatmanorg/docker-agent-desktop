@@ -731,11 +731,14 @@ sh dist/release/install.sh
 ```
 Uninstall with `docker-agent-desktop --uninstall` (data is kept). See the README for the one-line install.
 
-## Built-in agents and the shared command line (2026-12-15, Linux, not released)
+## Built-in agents and the shared command line (2026-12-15, Linux, released in 1.3.0)
 - Unit tests: 1,013 passed; typecheck and scope check clean. Integration with the mock model: 137 passed, 1 skipped on v1.168.1 and on v1.171.0. One earlier v1.171.0 run failed `memory.test.ts` (4 of 5 saves in a parallel batch succeeded); 8 repeats passed (6 alone, 2 in the full suite). Same test and symptom as in the 1.2.0 release checks (docker-agent's memory id collision); the engine's error text was not captured this time.
 - New agents `spec-kit`, `research`, `audit`, `architect`, `infrastructure`, `ai-models`, and `tester` in `team`: every file passes `debug config`, `debug toolsets` and `debug skills` on both versions; tools per agent checked (reviewers and researchers cannot write or run commands).
 - Found: approvals of two delegates that ask at once get mixed up in docker-agent (DOCKER-AGENT-FACTS, "Sub-agent transfers"). The built-in agents avoid it; for a user's own team the app now answers such requests only together (section on parallel approvals).
 - `specify init --integration docker-agent` (Spec Kit 1.5.0) run in an empty folder; its step files equal those of the user's example folder.
 - App window (development bundle, installed 1.2.0 helper, temporary home folder, private engine already present): the app installed the plugin and the launcher, wrote `~/.config/cagent` (0600), listed all nine agents, and `docker-agent run --exec team` answered through the mock model.
-- **Not verified**: the new agents with a real model; Windows; a fresh download to the plugin folder in the app (unit test only); a release build (Go is not installed on this machine; no Go source changed); the Settings section in a running window (component test only).
+- **Not verified**: the new agents with a real model; Windows; a fresh download to the plugin folder in the app (unit test only); the Settings section in a running window (component test only).
 - 1.3.0 source (this work merged with the parallel approvals fix): typecheck and scope check clean, 1,025 unit tests, integration 143 passed and 1 skipped on v1.168.1 and on v1.171.0.
+- Found before publishing: "approve all" stopped with an error about once in 70 rounds on v1.171.0, because docker-agent gave the first answer to the other request of the list. Nothing unapproved ran. Fixed (the batch goes on); then 600 of 600 rounds passed on v1.171.0, 1,028 unit tests, and integration 143 passed and 1 skipped on both versions with the built 1.3.0 helper.
+- 1.3.0 Linux package started in two temporary home folders with the mock model: without docker-agent it installed v1.168.1 for the command line; with v1.171.0 installed it used that and left the file unchanged. `docker-agent run --exec spec-kit` answered in both. This ran on the first 1.3.0 build; the published build was only started once more, with v1.171.0.
+- `npm run release` (type check, unit tests, Go tests, `go vet` for Windows, build, update tests with the built helper) passed. The Windows package was built but not run.
