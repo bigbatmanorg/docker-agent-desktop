@@ -30,15 +30,15 @@ describe('RunState reducer', () => {
     s.apply(ev({ type: 'partial_tool_call', tool_call: { id: 'c1', type: 'function', function: { arguments: '.txt"}' } }, agent_name: 'a' }));
     expect(s.items[0]).toMatchObject({ argsValid: true, args: { path: 'a.txt' }, name: 'write_file' });
   });
-  it('approvals: one per session, stale duplicates ignored, decision survives event races', () => {
+  it('approvals: keyed by tool call, stale duplicates ignored, decision survives event races', () => {
     const s = new RunState(R);
     const conf = (id: string) => ev({ type: 'tool_call_confirmation', tool_call: { id, type: 'function', function: { name: 'shell', arguments: '{"cmd":"ls"}' } }, tool_definition: { name: 'shell', category: 'shell', parameters: {}, annotations: {}, outputSchema: {} }, agent_name: 'a' });
     s.apply(conf('c1'));
     expect(s.status).toBe('waiting-approval');
-    expect(s.approvals.get(R)?.toolCallId).toBe('c1');
-    const pending = s.noteApprovalDecision(R, 'reject');
+    expect(s.approvals.get('c1')?.sessionId).toBe(R);
+    const pending = s.noteApprovalDecision('c1', 'reject');
     expect(pending?.toolCallId).toBe('c1');
-    expect(s.noteApprovalDecision(R, 'approve')).toBeNull(); // stale second answer
+    expect(s.noteApprovalDecision('c1', 'approve')).toBeNull(); // stale second answer
     s.apply(ev({ type: 'tool_call_response', tool_call_id: 'c1', tool_definition: { name: 'shell' }, response: 'rejected by user', result: { output: 'x', isError: true } }));
     expect(s.items[0]).toMatchObject({ status: 'rejected' });
   });

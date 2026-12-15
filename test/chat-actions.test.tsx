@@ -53,7 +53,7 @@ const entry = (p: Partial<ConversationEntry> = {}): ConversationEntry => ({
   sessionId: 's1', folder: F, history: [], historyLoaded: true, historyError: null, session: null, turn: null,
   pastStates: [], version: 0, lastError: null, pending: [], resetModel: null, ...p,
 });
-const running = (id = 's1') => ({ active: true, state: { status: 'running', items: [], approvals: new Map(), usageSummary: () => ({ root: null, children: [], costKnown: true }) }, dispose() {} }) as unknown as ConversationEntry['turn'] & { sessionId?: string };
+const running = (id = 's1') => ({ active: true, state: { status: 'running', items: [], approvals: new Map(), waitingKeys: () => [], usageSummary: () => ({ root: null, children: [], costKnown: true }) }, dispose() {} }) as unknown as ConversationEntry['turn'] & { sessionId?: string };
 const userMsg = (text: string, id = 'u1') => ({ kind: 'user', id, sessionId: 's1', text, parts: undefined, userOrdinal: 0, messageId: null, time: null }) as never;
 
 function fakeApi() {

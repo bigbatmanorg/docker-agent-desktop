@@ -6,8 +6,12 @@
 //    keep the latest per session_id; never sum snapshots; the parent's cost
 //    already includes embedded sub-session cost, so children are shown
 //    separately and never added to the parent total.
-//  * Only one tool confirmation can wait per session (no approval id): the
-//    pending approval is keyed by session + tool_call.id.
+//  * Tool confirmations are keyed by tool_call.id. Upstream allows one waiting
+//    confirmation per dispatcher, but parallel sub-agents (several transfer_task
+//    calls in one batch) each have their own, and their confirmations carry no
+//    session_id while POST /resume names no call: the runtime hands an answer to
+//    whichever prompt waits on its one resume channel. Every waiting request stays
+//    visible here; TurnController only answers several of them together.
 //  * Delegated sub-agents emit stream_started/stream_stopped with their own
 //    session_id; tool/partial events often carry no session_id. Such events are
 //    attributed to the innermost open stream ('inferred') when the agent name
@@ -120,6 +124,9 @@ export interface PendingApproval {
   itemId: string;
 }
 
+/** waitingKeys() key of the step limit (max_iterations_reached), which is answered through the same POST /resume. */
+export const STEP_LIMIT_KEY = 'step-limit';
+
 export interface PendingElicitation {
   sessionId: string;
   elicitationId: string | null;
@@ -151,7 +158,7 @@ export class RunState {
   version = 0;
   items: TimelineItem[] = [];
   sessions = new Map<string, SessionNode>();
-  /** Keyed by session id (upstream allows one waiting confirmation per session). */
+  /** Keyed by tool call id, in arrival order (several can wait at once: parallel sub-agents). */
   approvals = new Map<string, PendingApproval>();
   /** Set by max_iterations_reached until the user answers (POST /resume approve = continue, reject = stop). */
   iterationLimit: { max: number; sessionId: string } | null = null;
@@ -201,6 +208,8 @@ export class RunState {
   private sawStop = false;
   /** User decisions sent for tool calls (recorded before the HTTP call to avoid races with runtime events). */
   private decisions = new Map<string, 'approve' | 'reject'>();
+  /** Decided tool calls the runtime has not acted on yet (no tool_call or tool_call_response since the decision). */
+  private inFlight = new Set<string>();
 
   constructor(rootSessionId: string, opts: { maxLog?: number } = {}) {
     this.rootSessionId = rootSessionId;
@@ -271,6 +280,7 @@ export class RunState {
       if (idx !== undefined && it && it.kind === 'tool' && it.status === 'awaiting-approval') this.patchTool(idx, { status: 'error', blockedMessage: why });
     }
     this.approvals.clear();
+    this.inFlight.clear();
     this.iterationLimit = null;
     for (const el of this.elicitations.values()) this.setElicitationItem(el.itemId, { status: 'closed', answer: null });
     this.elicitations.clear();
@@ -293,11 +303,12 @@ export class RunState {
    * Record the user's decision BEFORE sending it: the runtime may emit the
    * resulting tool events before the HTTP call returns.
    */
-  noteApprovalDecision(sessionId: string, decision: 'approve' | 'reject'): PendingApproval | null {
-    const a = this.approvals.get(sessionId);
+  noteApprovalDecision(toolCallId: string, decision: 'approve' | 'reject'): PendingApproval | null {
+    const a = this.approvals.get(toolCallId);
     if (!a) return null;
     this.decisions.set(a.toolCallId, decision);
-    this.approvals.delete(sessionId);
+    this.inFlight.add(a.toolCallId);
+    this.approvals.delete(toolCallId);
     const idx = this.byTool.get(a.toolCallId);
     const it = idx !== undefined ? this.items[idx] : undefined;
     if (idx !== undefined && it && it.kind === 'tool' && it.status === 'awaiting-approval') this.patchTool(idx, { status: decision === 'approve' ? 'approved' : 'rejected' });
@@ -308,13 +319,66 @@ export class RunState {
   /** Undo a recorded decision when sending it failed (the approval is pending again). */
   revertApprovalDecision(a: PendingApproval): void {
     this.decisions.delete(a.toolCallId);
-    this.approvals.set(a.sessionId, a);
+    this.inFlight.delete(a.toolCallId);
+    this.approvals.set(a.toolCallId, a);
     const idx = this.byTool.get(a.toolCallId);
     if (idx !== undefined) this.patchTool(idx, { status: 'awaiting-approval' });
     this.recomputeWaiting();
     this.bump();
   }
-  /** Record an elicitation answer BEFORE sending it (runtime events may arrive before the HTTP call returns). */
+  /**
+   * Every request that waits for an answer through POST /resume, in arrival order: the tool
+   * approvals by tool call id, then STEP_LIMIT_KEY. The runtime cannot tell them apart when an
+   * answer arrives, so while there are several, none may be answered on its own.
+   */
+  waitingKeys(): string[] {
+    const keys = [...this.approvals.keys()];
+    if (this.iterationLimit) keys.push(STEP_LIMIT_KEY);
+    return keys;
+  }
+  /** Whether the runtime has acted on the decision recorded for this tool call. */
+  decisionTaken(toolCallId: string): boolean {
+    return this.decisions.has(toolCallId) && !this.inFlight.has(toolCallId);
+  }
+  /** Whether this tool call waits for an answer again (its decision was given to another request). */
+  isWaiting(toolCallId: string): boolean {
+    return this.approvals.has(toolCallId);
+  }
+  /**
+   * The runtime acted on a tool call: a decision sent from here has arrived. If the call was still
+   * waiting without one, the runtime applied an answer given for another call to it (shared resume
+   * channel); that other call then waits again and is shown again.
+   */
+  private settleApproval(toolCallId: string, at: number): void {
+    if (this.decisions.has(toolCallId)) {
+      this.inFlight.delete(toolCallId);
+      return;
+    }
+    const a = this.approvals.get(toolCallId);
+    if (!a) return;
+    this.approvals.delete(toolCallId);
+    const owner = [...this.inFlight][0];
+    if (owner === undefined) return; // answered elsewhere (another window), not misrouted from here
+    const decision = this.decisions.get(owner)!;
+    this.decisions.set(toolCallId, decision);
+    this.inFlight.delete(owner);
+    const ownerIdx = this.byTool.get(owner);
+    const ownerItem = ownerIdx !== undefined ? this.items[ownerIdx] : undefined;
+    const ownerName = ownerItem && ownerItem.kind === 'tool' ? ownerItem.name : 'another call';
+    this.push(
+      { kind: 'notice', level: 'warning', eventType: 'desktop_answer_misrouted', text: `Docker Agent applied the answer (${decision}) given for ${ownerName} to ${a.toolName} of ${a.agent ?? 'the agent'}. ${ownerName} waits for an answer again.`, raw: { toolCallId, answeredFor: owner, decision } },
+      a.sessionId,
+      'inferred',
+      a.agent,
+      at,
+    );
+    if (ownerItem && ownerItem.kind === 'tool') {
+      this.decisions.delete(owner);
+      this.patchTool(ownerIdx!, { status: 'awaiting-approval' });
+      const back: PendingApproval = { sessionId: ownerItem.sessionId ?? this.rootSessionId, toolCallId: owner, toolName: ownerItem.name, args: ownerItem.args, argsText: ownerItem.argsText, definition: ownerItem.definition, metadata: ownerItem.confirmationMetadata, agent: ownerItem.agent, itemId: ownerItem.id };
+      this.approvals.set(owner, back);
+    }
+  }
   /** Records the answer to the step limit before it is sent; returns the pending limit or null. */
   noteIterationDecision(): { max: number; sessionId: string } | null {
     const p = this.iterationLimit;
@@ -525,6 +589,7 @@ export class RunState {
           this.stopReason = e.reason ?? null;
           this.finishReason = e.finish_reason ?? null;
           this.approvals.clear();
+          this.inFlight.clear();
           this.iterationLimit = null;
           for (const [k, v] of this.elicitations) {
             this.elicitations.delete(k);
@@ -590,7 +655,9 @@ export class RunState {
         this.patchTool(idx, { status: 'awaiting-approval', confirmationMetadata: e.metadata ?? null, ...(e.tool_call.function.name ? { name: e.tool_call.function.name } : {}) });
         const sid = ctx.sessionId ?? this.rootSessionId;
         const it = this.items[idx] as Extract<TimelineItem, { kind: 'tool' }>;
-        this.approvals.set(sid, { sessionId: sid, toolCallId: id, toolName: e.tool_call.function.name ?? "", args: it.args, argsText: it.argsText, definition: e.tool_definition ?? null, metadata: e.metadata ?? null, agent: ctx.agent, itemId: it.id });
+        this.decisions.delete(id);
+        this.inFlight.delete(id);
+        this.approvals.set(id, { sessionId: sid, toolCallId: id, toolName: e.tool_call.function.name ?? "", args: it.args, argsText: it.argsText, definition: e.tool_definition ?? null, metadata: e.metadata ?? null, agent: ctx.agent, itemId: it.id });
         this.status = 'waiting-approval';
         break;
       }
@@ -599,8 +666,7 @@ export class RunState {
         const idx = this.ensureTool(e.tool_call, id, e.tool_definition, ctx, at);
         this.setArgs(idx, e.tool_call.function.arguments ?? '');
         this.patchTool(idx, { status: 'running', ...(e.tool_call.function.name ? { name: e.tool_call.function.name } : {}) });
-        const sid = ctx.sessionId ?? this.rootSessionId;
-        if (this.approvals.get(sid)?.toolCallId === id) this.approvals.delete(sid);
+        this.settleApproval(id, at);
         this.recomputeWaiting();
         break;
       }
@@ -615,10 +681,10 @@ export class RunState {
       }
       case 'tool_call_response': {
         const idx = this.ensureTool(null, e.tool_call_id, e.tool_definition, ctx, at);
+        this.settleApproval(e.tool_call_id, at);
         const isError = Boolean(e.result?.isError);
         const rejected = this.decisions.get(e.tool_call_id) === 'reject';
         this.patchTool(idx, { response: e.response, result: e.result, isError, status: rejected ? 'rejected' : isError ? 'error' : 'done' });
-        for (const [k, v] of this.approvals) if (v.toolCallId === e.tool_call_id) this.approvals.delete(k);
         this.recomputeWaiting();
         break;
       }
@@ -776,6 +842,7 @@ export class RunState {
           if (idx !== undefined && it && it.kind === 'tool' && it.status === 'awaiting-approval') this.patchTool(idx, { status: 'error', blockedMessage: 'Approval request ended by session recovery.' });
         }
         this.approvals.clear();
+        this.inFlight.clear();
         for (const el of this.elicitations.values()) this.setElicitationItem(el.itemId, { status: 'closed', answer: null });
         this.elicitations.clear();
         for (let i = 0; i < this.items.length; i++) {

@@ -179,7 +179,7 @@ describe.skipIf(!haveRuntime)('OpenUI replies with the real runtime ([[openui]])
       await waitFor(() => t.state.status === 'waiting-approval' || !t.active, 30_000, 'approval or end');
       if (!t.active) break;
       for (const ap of t.state.approvals.values()) asked.push({ tool: ap.toolName, textSoFar: t.state.items.filter((x) => x.kind === 'assistant').map((x) => (x as Assistant).text).join('') });
-      await t.approve('approve', { sessionId: [...t.state.approvals.keys()][0]! });
+      await t.approve('approve');
     }
     await t.finished;
     return { t, id, states, asked };

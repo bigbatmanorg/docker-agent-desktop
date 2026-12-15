@@ -51,8 +51,7 @@ async function runTeam(h: Harness, text: string, model?: string): Promise<TurnCo
   while (t.active) {
     await waitFor(() => t.state.status === 'waiting-approval' || !t.active, 30_000, 'approval or end');
     if (!t.active) break;
-    const [sessionId] = [...t.state.approvals.keys()];
-    await t.approve('approve', { sessionId: sessionId! });
+    await t.approve('approve');
     await waitFor(() => t.state.status !== 'waiting-approval' || !t.active, 30_000, 'resumed');
   }
   await t.finished;

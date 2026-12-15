@@ -40,7 +40,7 @@ export async function runActivity(t: TurnController, agentId: string): Promise<s
     await waitFor(() => t.state.status === 'waiting-approval' || !t.active, 30_000, 'approval or end');
     if (!t.active) break;
     for (const a of [...t.state.approvals.values()]) asked.push(a.toolName);
-    await t.approve('approve', { sessionId: [...t.state.approvals.keys()][0]! });
+    await t.approve('approve');
   }
   await t.finished;
   return asked;

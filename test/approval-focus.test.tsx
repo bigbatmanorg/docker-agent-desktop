@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { PendingApproval } from '../src/client/reducer.ts';
 import { useConversations } from '../src/stores/conversations.ts';
-import { ApprovalPanel } from '../src/ui/chat/ApprovalPanel.tsx';
+import { ApprovalPanel, JOINT_SETTLE_MS, JointApprovalPanel } from '../src/ui/chat/ApprovalPanel.tsx';
 import { ToolArgs } from '../src/ui/chat/TimelineItems.tsx';
 import { RowErrorBoundary } from '../src/ui/ErrorBoundary.tsx';
 
@@ -30,7 +30,7 @@ describe('approval panel with real typing', () => {
     await user.type(box, 'not now, please');
     expect(box.value).toBe('not now, please');
     await user.click(screen.getByRole('button', { name: 'Reject' }));
-    await waitFor(() => expect(approve).toHaveBeenCalledWith('s1', 'reject', { reason: 'not now, please', sessionId: 's1' }));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith('s1', 'reject', { reason: 'not now, please', shown: ['c1'] }));
   });
 
   test('a re-render does not pull the focus out of the message box (U1)', async () => {
@@ -55,7 +55,7 @@ describe('approval panel with real typing', () => {
     await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
     await new Promise((r) => setTimeout(r, 50));
     expect(approve).toHaveBeenCalledTimes(1);
-    expect(approve).toHaveBeenCalledWith('s1', 'approve', { sessionId: 's1' });
+    expect(approve).toHaveBeenCalledWith('s1', 'approve', { shown: ['c1'] });
   });
 
   test('Alt+Y goes to the panel that has the focus (U13)', async () => {
@@ -69,7 +69,45 @@ describe('approval panel with real typing', () => {
     (panels[1] as HTMLElement).focus();
     fireEvent.keyDown(window, { key: 'y', altKey: true });
     await waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
-    expect(approve).toHaveBeenCalledWith('s1', 'approve', { sessionId: 'sub' });
+    expect(approve).toHaveBeenCalledWith('s1', 'approve', { shown: ['c2'] });
+  });
+});
+
+describe('several requests at once (parallel sub-agents)', () => {
+  const two = [approval('c1', 'sub-a'), approval('c2', 'sub-b')];
+  test('every request is listed; only approve all and reject all are offered', async () => {
+    render(<JointApprovalPanel sessionId="s1" approvals={two} limit={null} keys={['c1', 'c2']} />);
+    expect(screen.getByText('c1.txt')).toBeTruthy();
+    expect(screen.getByText('c2.txt')).toBeTruthy();
+    expect(screen.queryByText(/Approve once/)).toBeNull();
+    expect(screen.queryByText(/Always allow/)).toBeNull();
+    const all = screen.getByRole('button', { name: 'Approve all 2' }) as HTMLButtonElement;
+    expect(all.disabled).toBe(true); // settles first: a click aimed at an earlier panel does not land here
+    await waitFor(() => expect(all.disabled).toBe(false), { timeout: JOINT_SETTLE_MS + 500 });
+    fireEvent.click(all);
+    await waitFor(() => expect(approve).toHaveBeenCalledWith('s1', 'approve', { shown: ['c1', 'c2'] }));
+  });
+
+  test('reject all sends the shown keys and the reason; Alt+Y approves nothing', async () => {
+    const user = userEvent.setup();
+    render(<JointApprovalPanel sessionId="s1" approvals={two} limit={{ max: 5 }} keys={['c1', 'c2', 'step-limit']} />);
+    expect(screen.getByLabelText('Step limit reached')).toBeTruthy();
+    await new Promise((r) => setTimeout(r, JOINT_SETTLE_MS + 50));
+    await user.keyboard('{Alt>}y{/Alt}');
+    expect(approve).not.toHaveBeenCalled();
+    await user.click(screen.getByText(/^Reject all 3/));
+    await user.type(screen.getByLabelText('Rejection reason'), 'no');
+    await user.click(screen.getByRole('button', { name: 'Reject all 3' }));
+    await waitFor(() => expect(approve).toHaveBeenCalledWith('s1', 'reject', { reason: 'no', shown: ['c1', 'c2', 'step-limit'] }));
+  });
+
+  test('a list that changes turns the buttons off again for a moment', async () => {
+    const view = render(<JointApprovalPanel sessionId="s1" approvals={two} limit={null} keys={['c1', 'c2']} />);
+    const all = () => screen.getByRole('button', { name: /Approve all/ }) as HTMLButtonElement;
+    await waitFor(() => expect(all().disabled).toBe(false), { timeout: JOINT_SETTLE_MS + 500 });
+    view.rerender(<JointApprovalPanel sessionId="s1" approvals={[...two, approval('c3', 'sub-c')]} limit={null} keys={['c1', 'c2', 'c3']} />);
+    expect(all().disabled).toBe(true);
+    expect(all().textContent).toContain('3');
   });
 });
 

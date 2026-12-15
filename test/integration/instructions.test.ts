@@ -143,7 +143,7 @@ describe.skipIf(!haveRuntime)('instruction files', () => {
     await waitFor(() => t.state.status === 'waiting-approval' || !t.active, 60_000, 'approval or end');
     if (t.active) {
       asked = true;
-      await t.approve('approve', { sessionId: [...t.state.approvals.keys()][0]! });
+      await t.approve('approve');
     }
     await t.finished;
     const responses = t.state.items.filter((i) => i.kind === 'tool').map((i) => i as unknown as { name: string; response: string | null });

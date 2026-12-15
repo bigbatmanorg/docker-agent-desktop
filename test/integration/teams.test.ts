@@ -31,7 +31,7 @@ describe.skipIf(!haveRuntime)('teams and chat management', () => {
     for (let i = 0; i < 3; i++) {
       await waitFor(() => t.state.status === 'waiting-approval' || !t.active, 20_000, 'approval or end');
       if (!t.active) break;
-      await t.approve('approve', { sessionId: [...t.state.approvals.keys()][0]! });
+      await t.approve('approve');
     }
     await t.finished;
     expect(t.state.status).toBe('finished');

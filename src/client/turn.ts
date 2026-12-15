@@ -6,7 +6,7 @@
 import type { APIMessage } from '../sdk/index.ts';
 import type { DockerAgentApi, ElicitationAction, ResumeConfirmation, RunHandle } from './api.ts';
 import { AgentClientError } from './errors/index.ts';
-import { RunState } from './reducer.ts';
+import { RunState, STEP_LIMIT_KEY } from './reducer.ts';
 
 export interface TurnOptions {
   agentId: string;
@@ -24,7 +24,25 @@ export interface TurnTimings {
   watchMs?: number;
   /** And for how long. */
   watchForMs?: number;
+  /**
+   * While answering several waiting requests together: how long to wait for the runtime to act on
+   * one answer before the next is sent.
+   */
+  answerTakenMs?: number;
 }
+
+/** Options of TurnController.approve. */
+export interface ApproveOptions {
+  reason?: string;
+  toolName?: string;
+  /**
+   * The waiting requests the user saw when deciding (RunState.waitingKeys() at that time). Must be
+   * exactly the requests that wait now; may be left out only while exactly one request waits.
+   */
+  shown?: readonly string[];
+}
+
+const conflict = (message: string, operation: string) => new AgentClientError({ category: 'conflict', domain: 'application', message, operation });
 
 export class TurnController {
   readonly state: RunState;
@@ -36,6 +54,7 @@ export class TurnController {
   private abort: AbortController | null = null;
   private readonly timings: Required<TurnTimings>;
   private watching: ReturnType<typeof setTimeout> | null = null;
+  private answering = false;
   /** Resolves when the turn has fully ended and been reconciled. */
   finished: Promise<void> = Promise.resolve();
 
@@ -43,7 +62,7 @@ export class TurnController {
     this.api = api;
     this.state = state ?? new RunState(sessionId);
     this.onChange = onChange;
-    this.timings = { reconcileMs: 5000, pollMs: 150, watchMs: 2000, watchForMs: 10 * 60_000, ...timings };
+    this.timings = { reconcileMs: 5000, pollMs: 150, watchMs: 2000, watchForMs: 10 * 60_000, answerTakenMs: 10_000, ...timings };
   }
 
   get sessionId(): string {
@@ -241,25 +260,90 @@ export class TurnController {
     await this.finished;
   }
 
-  async approve(confirmation: ResumeConfirmation, opts: { reason?: string; toolName?: string; sessionId?: string } = {}): Promise<void> {
-    const sid = opts.sessionId ?? this.sessionId;
-    const pending = this.state.noteApprovalDecision(sid, confirmation === 'reject' ? 'reject' : 'approve');
-    if (!pending) throw new AgentClientError({ category: 'conflict', domain: 'application', message: 'no pending approval for this session (stale or already answered)', operation: 'turn.approve' });
-    this.onChange();
+  /**
+   * Answers the requests that wait for POST /resume: tool approvals and the step limit.
+   *
+   * docker-agent's resume request names no call and the runtime hands it to whichever prompt waits
+   * on its one resume channel (buffer 1; a second answer sent before the first is taken is dropped).
+   * Parallel sub-agents can each wait at once. So:
+   *  - `shown` must be exactly the requests waiting now; anything that arrived since is refused;
+   *  - one request: every verb; several: only approve or reject, applied to all of them;
+   *  - several are answered one at a time: each next answer is sent only once the runtime has acted
+   *    on the previous one and nothing new waits, otherwise the rest stay waiting and this throws.
+   */
+  async approve(confirmation: ResumeConfirmation, opts: ApproveOptions = {}): Promise<void> {
+    const op = 'turn.approve';
+    const waiting = this.state.waitingKeys();
+    if (waiting.length === 0) throw conflict('no pending approval (stale or already answered)', op);
+    const shown = opts.shown ? [...opts.shown] : waiting.length === 1 ? waiting : null;
+    if (!shown) throw conflict(`${waiting.length} requests wait for an answer; they can only be answered together`, op);
+    if (shown.length !== waiting.length || !shown.every((k) => waiting.includes(k))) throw conflict('the waiting requests changed since they were shown; review them again', op);
+    if (shown.length > 1 && confirmation !== 'approve' && confirmation !== 'reject') {
+      throw new AgentClientError({ category: 'validation', domain: 'application', message: `${confirmation} cannot answer several requests together; only approve or reject can`, operation: op });
+    }
+    if (shown.length === 1 && shown[0] === STEP_LIMIT_KEY) throw conflict('the agent waits at its step limit, not for an approval', op);
+    if (this.answering) throw conflict('an answer is still being sent', op);
+    this.answering = true;
     try {
-      // Resume is addressed to the ROOT session route; the runtime routes it to the waiting dispatcher.
-      await this.api.resume(this.sessionId, confirmation, { ...(opts.reason ? { reason: opts.reason } : {}), ...(opts.toolName ? { toolName: opts.toolName } : {}) });
-    } catch (e) {
-      this.state.revertApprovalDecision(pending);
-      this.onChange();
-      throw e;
+      // Approvals in arrival order, the step limit last (its answer cannot be observed).
+      const order = [...waiting.filter((k) => k !== STEP_LIMIT_KEY), ...waiting.filter((k) => k === STEP_LIMIT_KEY)];
+      const decision = confirmation === 'reject' ? 'reject' : 'approve';
+      const body = { ...(opts.reason ? { reason: opts.reason } : {}), ...(opts.toolName ? { toolName: opts.toolName } : {}) };
+      for (let i = 0; i < order.length; i++) {
+        const key = order[i]!;
+        const rest = order.slice(i);
+        if (i > 0) {
+          const now = this.state.waitingKeys();
+          if (now.some((k) => !rest.includes(k))) throw conflict(`another request arrived while answering; it and the ${rest.length} not answered yet wait for a decision — review them again`, op);
+          if (!rest.every((k) => now.includes(k))) throw conflict('the waiting requests changed while answering; review them again', op);
+        }
+        if (key === STEP_LIMIT_KEY) {
+          const p = this.state.noteIterationDecision();
+          this.onChange();
+          try {
+            await this.api.resume(this.sessionId, confirmation === 'reject' ? 'reject' : 'approve');
+          } catch (e) {
+            if (p) this.state.revertIterationDecision(p);
+            this.onChange();
+            throw e;
+          }
+          continue;
+        }
+        const pending = this.state.noteApprovalDecision(key, decision);
+        if (!pending) throw conflict('no pending approval for this call (stale or already answered)', op);
+        this.onChange();
+        try {
+          // Resume is addressed to the ROOT session route; the runtime hands it to a waiting prompt.
+          await this.api.resume(this.sessionId, confirmation, body);
+        } catch (e) {
+          this.state.revertApprovalDecision(pending);
+          this.onChange();
+          throw e;
+        }
+        if (i < order.length - 1) await this.untilTaken(key, op);
+      }
+    } finally {
+      this.answering = false;
+    }
+  }
+
+  /** Waits until the runtime has acted on the answer sent for `toolCallId` (it ran or ended the call). */
+  private async untilTaken(toolCallId: string, op: string): Promise<void> {
+    const until = Date.now() + this.timings.answerTakenMs;
+    for (;;) {
+      if (this.state.decisionTaken(toolCallId)) return;
+      if (this.state.isWaiting(toolCallId)) throw conflict('Docker Agent gave the answer to another request; the remaining requests wait — review them again', op);
+      if (!this.running) throw conflict('the turn ended while answering', op);
+      if (Date.now() >= until) throw conflict('Docker Agent did not act on the answer in time; the remaining requests still wait', op);
+      await new Promise((r) => setTimeout(r, Math.min(25, this.timings.pollMs)));
     }
   }
 
   /** Answers max_iterations_reached: continue (approve, 10 more iterations) or stop (reject). */
   async answerIterationLimit(decision: 'continue' | 'stop'): Promise<void> {
+    if (this.state.iterationLimit && this.state.approvals.size > 0) throw conflict('tool approvals wait as well; the step limit can only be answered together with them', 'turn.answerIterationLimit');
     const pending = this.state.noteIterationDecision();
-    if (!pending) throw new AgentClientError({ category: 'conflict', domain: 'application', message: 'the agent is not waiting at its step limit', operation: 'turn.answerIterationLimit' });
+    if (!pending) throw conflict('the agent is not waiting at its step limit', 'turn.answerIterationLimit');
     this.onChange();
     try {
       await this.api.resume(this.sessionId, decision === 'continue' ? 'approve' : 'reject');

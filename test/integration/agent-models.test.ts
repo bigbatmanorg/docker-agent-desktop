@@ -29,7 +29,7 @@ describe.skipIf(!haveRuntime)('a model for each agent', () => {
     for (let i = 0; i < 4; i++) {
       await waitFor(() => t.state.status === 'waiting-approval' || !t.active, 20_000, 'approval or end');
       if (!t.active) break;
-      await t.approve('approve', { sessionId: [...t.state.approvals.keys()][0]! });
+      await t.approve('approve');
     }
     await t.finished;
   }

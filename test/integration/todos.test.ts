@@ -24,7 +24,7 @@ describe.skipIf(!haveRuntime)('todo list of a chat', () => {
     await waitFor(() => t.state.status === 'waiting-approval' || !t.active, 20_000, 'approval or end');
     if (t.active) {
       asked = true;
-      await t.approve('reject', { sessionId: [...t.state.approvals.keys()][0]! });
+      await t.approve('reject');
     }
     await t.finished;
     return { t, asked };

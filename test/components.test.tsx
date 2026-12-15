@@ -120,15 +120,15 @@ describe('ApprovalPanel', () => {
     render(<ApprovalPanel sessionId="s1" approval={approval} />);
     expect(screen.getByRole('alertdialog').getAttribute('aria-label')).toBe('Approve tool call write_file');
     fireEvent.click(screen.getByText('Approve once'));
-    await waitFor(() => expect(s.approve).toHaveBeenCalledWith('s1', 'approve', { sessionId: 's1' }));
+    await waitFor(() => expect(s.approve).toHaveBeenCalledWith('s1', 'approve', { shown: [approval.toolCallId] }));
     await waitFor(() => expect((screen.getByText('Always allow this tool') as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByText('Always allow this tool'));
-    await waitFor(() => expect(s.approve).toHaveBeenCalledWith('s1', 'approve-tool', { toolName: 'write_file', sessionId: 's1' }));
+    await waitFor(() => expect(s.approve).toHaveBeenCalledWith('s1', 'approve-tool', { toolName: 'write_file', shown: [approval.toolCallId] }));
     await waitFor(() => expect((screen.getByText(/^Reject/) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(screen.getByText(/^Reject/));
     fireEvent.change(screen.getByLabelText('Rejection reason'), { target: { value: ' not now ' } });
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
-    await waitFor(() => expect(s.approve).toHaveBeenCalledWith('s1', 'reject', { reason: 'not now', sessionId: 's1' }));
+    await waitFor(() => expect(s.approve).toHaveBeenCalledWith('s1', 'reject', { reason: 'not now', shown: [approval.toolCallId] }));
   });
   test('Alt+Y approves, Alt+N opens the rejection form', async () => {
     render(<ApprovalPanel sessionId="s1" approval={approval} />);
@@ -136,7 +136,7 @@ describe('ApprovalPanel', () => {
     expect(screen.getByLabelText('Rejection reason')).toBeTruthy();
     fireEvent.click(screen.getByText('Back'));
     fireEvent.keyDown(window, { key: 'y', altKey: true });
-    await waitFor(() => expect(s.approve).toHaveBeenCalledWith('s1', 'approve', { sessionId: 's1' }));
+    await waitFor(() => expect(s.approve).toHaveBeenCalledWith('s1', 'approve', { shown: [approval.toolCallId] }));
     fireEvent.keyDown(window, { key: 'y' }); // without Alt: nothing
     await waitFor(() => expect(s.approve).toHaveBeenCalledTimes(1));
   });
