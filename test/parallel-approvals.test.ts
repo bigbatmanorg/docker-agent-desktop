@@ -176,6 +176,39 @@ describe('two parallel delegates waiting for an approval', () => {
     await t.finished;
   });
 
+  it.each(['approve', 'reject'] as const)('%s all shown when the runtime gives the first answer to the other call: both are settled, no warning', async (verb) => {
+    const engine = new FakeEngine();
+    engine.actDelayMs = 20;
+    const { t } = await twoWaiting(engine);
+    engine.parked.reverse(); // parked in another order than the events arrived
+    await t.approve(verb, { shown: ['call-a', 'call-b'] });
+    await until(() => engine.acted.length === 2);
+    expect(engine.acted).toEqual(['call-b', 'call-a']);
+    expect(engine.actedAtResume).toEqual([0, 1]);
+    expect([...engine.outcome.values()].map((r) => r.confirmation)).toEqual([verb, verb]);
+    const status = verb === 'approve' ? 'done' : 'rejected';
+    await until(() => t.state.items.filter((i) => i.kind === 'tool' && i.status === status).length === 2);
+    expect(t.state.waitingKeys()).toEqual([]);
+    expect(t.state.items.some((i) => i.kind === 'notice' && i.level === 'warning')).toBe(false);
+    engine.end();
+    await t.finished;
+  });
+
+  it('an answer taken by a request that was not shown stops the batch with a warning', async () => {
+    const engine = new FakeEngine();
+    engine.actDelayMs = 20;
+    const { t } = await twoWaiting(engine);
+    engine.parked.unshift({ id: 'call-c', agent: 'gamma' }); // waits already, its event comes late
+    const answered = t.approve('approve', { shown: ['call-a', 'call-b'] });
+    engine.emit(confirmation('call-c', 'gamma', 'c.txt'));
+    await expect(answered).rejects.toMatchObject({ category: 'conflict' });
+    expect(engine.resumes).toHaveLength(1);
+    expect(t.state.waitingKeys().sort()).toEqual(['call-a', 'call-b']);
+    expect(t.state.items.some((i) => i.kind === 'notice' && i.eventType === 'desktop_answer_misrouted')).toBe(true);
+    engine.end();
+    await t.finished;
+  });
+
   it('a third request that arrived after display: the shown set is refused, nothing is sent', async () => {
     const { t, engine } = await twoWaiting();
     const shown = t.state.waitingKeys();

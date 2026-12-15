@@ -195,7 +195,9 @@ Read at v1.168.1 and v1.171.0 (unchanged between them); run with the mock model 
 What Docker Agent does (since 2026-12-15): every waiting prompt is kept (keyed by tool call id);
 while more than one request waits for `/resume` (approvals and the step limit), only "approve all
 shown" and "reject all shown" are offered, applied to all of them; answers are sent one at a time,
-each after the runtime acted on the previous one, and the batch stops if anything new waits. An
+each after the runtime acted on the previous one, and the batch stops if anything new waits. The
+first answer sometimes goes to the other request of the list (seen on v1.171.0, about once in 70 rounds:
+probably the prompts park in another order than their events arrive); both have the same decision, so the batch goes on. An
 answer the runtime applies to a call that had none from this window is shown as a warning, and
 the call it was meant for is asked again.
 

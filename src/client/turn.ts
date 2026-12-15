@@ -270,6 +270,7 @@ export class TurnController {
    *  - one request: every verb; several: only approve or reject, applied to all of them;
    *  - several are answered one at a time: each next answer is sent only once the runtime has acted
    *    on the previous one and nothing new waits, otherwise the rest stay waiting and this throws.
+   *    An answer that another request of the same list took counts for that request.
    */
   async approve(confirmation: ResumeConfirmation, opts: ApproveOptions = {}): Promise<void> {
     const op = 'turn.approve';
@@ -289,10 +290,11 @@ export class TurnController {
       const order = [...waiting.filter((k) => k !== STEP_LIMIT_KEY), ...waiting.filter((k) => k === STEP_LIMIT_KEY)];
       const decision = confirmation === 'reject' ? 'reject' : 'approve';
       const body = { ...(opts.reason ? { reason: opts.reason } : {}), ...(opts.toolName ? { toolName: opts.toolName } : {}) };
-      for (let i = 0; i < order.length; i++) {
-        const key = order[i]!;
-        const rest = order.slice(i);
-        if (i > 0) {
+      if (order.length > 1) this.state.answeringTogether = new Set(order);
+      let rest = order;
+      while (rest.length) {
+        const key = rest[0]!;
+        if (rest.length < order.length) {
           const now = this.state.waitingKeys();
           if (now.some((k) => !rest.includes(k))) throw conflict(`another request arrived while answering; it and the ${rest.length} not answered yet wait for a decision — review them again`, op);
           if (!rest.every((k) => now.includes(k))) throw conflict('the waiting requests changed while answering; review them again', op);
@@ -307,6 +309,7 @@ export class TurnController {
             this.onChange();
             throw e;
           }
+          rest = rest.slice(1);
           continue;
         }
         const pending = this.state.noteApprovalDecision(key, decision);
@@ -320,18 +323,28 @@ export class TurnController {
           this.onChange();
           throw e;
         }
-        if (i < order.length - 1) await this.untilTaken(key, op);
+        if (rest.length === 1) break;
+        // The runtime may hand the answer to another request of this list. It got the decision the user
+        // gave for it, so only that one is settled and this one is answered next.
+        const taken = await this.untilTaken(rest, op);
+        rest = rest.filter((k) => k !== taken);
       }
     } finally {
+      this.state.answeringTogether = null;
       this.answering = false;
     }
   }
 
-  /** Waits until the runtime has acted on the answer sent for `toolCallId` (it ran or ended the call). */
-  private async untilTaken(toolCallId: string, op: string): Promise<void> {
+  /**
+   * Waits until the runtime has acted on the answer sent for `rest[0]` (it ran or ended a call) and
+   * returns the request of `rest` that took it. An answer taken by a request outside `rest` throws.
+   */
+  private async untilTaken(rest: readonly string[], op: string): Promise<string> {
+    const toolCallId = rest[0]!;
     const until = Date.now() + this.timings.answerTakenMs;
     for (;;) {
-      if (this.state.decisionTaken(toolCallId)) return;
+      const taken = rest.find((k) => this.state.decisionTaken(k));
+      if (taken !== undefined) return taken;
       if (this.state.isWaiting(toolCallId)) throw conflict('Docker Agent gave the answer to another request; the remaining requests wait — review them again', op);
       if (!this.running) throw conflict('the turn ended while answering', op);
       if (Date.now() >= until) throw conflict('Docker Agent did not act on the answer in time; the remaining requests still wait', op);

@@ -210,6 +210,8 @@ export class RunState {
   private decisions = new Map<string, 'approve' | 'reject'>();
   /** Decided tool calls the runtime has not acted on yet (no tool_call or tool_call_response since the decision). */
   private inFlight = new Set<string>();
+  /** The requests being answered with one decision (TurnController.approve): an answer that swaps between them is no misroute. */
+  answeringTogether: ReadonlySet<string> | null = null;
 
   constructor(rootSessionId: string, opts: { maxLog?: number } = {}) {
     this.rootSessionId = rootSessionId;
@@ -365,7 +367,7 @@ export class RunState {
     const ownerIdx = this.byTool.get(owner);
     const ownerItem = ownerIdx !== undefined ? this.items[ownerIdx] : undefined;
     const ownerName = ownerItem && ownerItem.kind === 'tool' ? ownerItem.name : 'another call';
-    this.push(
+    if (!this.answeringTogether?.has(toolCallId)) this.push(
       { kind: 'notice', level: 'warning', eventType: 'desktop_answer_misrouted', text: `Docker Agent applied the answer (${decision}) given for ${ownerName} to ${a.toolName} of ${a.agent ?? 'the agent'}. ${ownerName} waits for an answer again.`, raw: { toolCallId, answeredFor: owner, decision } },
       a.sessionId,
       'inferred',
