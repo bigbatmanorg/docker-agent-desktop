@@ -75,11 +75,11 @@ describe.skipIf(!haveRuntime)('built-in agents', () => {
       if (!t.active) break;
       await new Promise((r) => setTimeout(r, 300)); // a second parallel delegate asks a moment later
       open = Math.max(open, t.state.approvals.size);
-      const [sessionId] = [...t.state.approvals.keys()];
+      const shown = t.state.waitingKeys();
       const n = t.state.approvals.size;
-      if (!sessionId) continue;
-      await t.approve('approve', { sessionId });
-      await waitFor(() => t.state.approvals.size < n || !t.active || !t.state.approvals.has(sessionId), 30_000, 'resumed');
+      if (!shown.length) continue;
+      await t.approve('approve', { shown });
+      await waitFor(() => t.state.approvals.size < n || !t.active || !t.state.approvals.has(shown[0]!), 30_000, 'resumed');
     }
     await t.finished;
     const bodies = model.requests.slice(before).map((r) => r.body as Body).filter((b) => b.tools?.length);
