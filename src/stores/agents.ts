@@ -57,7 +57,7 @@ interface AgentsStore {
   /** Agent files in `<folder>/.docker-agent-desktop/agents`, and whether the user allowed them (review S2). */
   projectAgents: Record<string, ProjectAgents>;
   /** Helper and paths of this window (set once provisioned). */
-  app: { home: string; bridge: string; runtime: string } | null;
+  app: { home: string; bridge: string; runtime: string; /** The running docker-agent's version. */ tag?: string } | null;
   /**
    * Switches the built-in agents' OpenUI instructions (setting genUi.instructions) and restarts
    * every running runtime of the window; asks first while a turn runs (set by main.tsx).

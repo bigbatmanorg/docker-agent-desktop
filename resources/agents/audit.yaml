@@ -1,0 +1,317 @@
+# Docker Agent built-in agent: audits a codebase with four read-only reviewers and a tester.
+# Shipped inside the app and staged on every runtime start, with the _desktop/ folder its
+# instruction_file entries name. To customise it, copy this file to ~/.docker-agent-desktop/agents/audit.yaml or
+# <project>/.docker-agent-desktop/agents/audit.yaml.
+#
+# `model: auto` resolves to the provider and model chosen in Docker Agent's settings.
+agents:
+  root:
+    model: auto
+    description: Audits a codebase and writes the findings and a plan for the fixes
+    instruction_file: [_desktop/audit-lead.md, _desktop/lead-rules.md]
+    sub_agents:
+      - architecture-reviewer
+      - backend-reviewer
+      - frontend-reviewer
+      - quality-reviewer
+      - tester
+    skills:
+      - local
+      - name: audit-findings
+        description: "The form of an audit finding (fields of findings.json), the confidence classes, and how to set severity and priority. Read it before judging the reviewers' results."
+        instructions: |
+          # Audit findings
+
+          ## One finding in `findings.json`
+
+          ```json
+          {
+            "id": "BE-03",
+            "title": "A failed import leaves half of the rows in the database",
+            "area": "backend",
+            "class": "verified_defect",
+            "severity": "major",
+            "location": [{"file": "src/importer.py", "line": 118}],
+            "evidence": "rows are committed per batch (l.118); the error path at l.140 returns without rollback or cleanup",
+            "trigger": "import a file whose 3rd batch has an invalid row",
+            "impact": "partial data that later imports treat as complete",
+            "fix": "one transaction per import, or mark the import as failed and delete its rows",
+            "verification": "by_reading",
+            "effort": "small",
+            "priority": 1
+          }
+          ```
+
+          - `area`: `architecture`, `backend`, `frontend`, `usability`, `tests`, `build`, `security`, `documentation`
+          - `class`:
+            - `verified_defect`: the path to the wrong behaviour is shown from the code, or it was seen in a run
+            - `strongly_supported`: the code shows it, one named step could not be checked
+            - `suspected`: looks wrong; the trigger is not shown. `verification` says what would settle it
+            - `maintainability`: works today, costs later
+            - `optional`: an improvement nobody has to make
+          - `severity`: `critical` (data loss, security hole, crash in normal use), `major` (wrong behaviour users meet, or work that is blocked by it), `minor`, `nit`
+          - `verification`: `by_running` (with the command, from `tester`), `by_reading`, `disproved_by_running` (then it leaves the list), `not_run` (with the reason)
+          - `effort`: `small` (hours), `medium` (days), `large` (more, or a design decision first)
+          - `priority`: 1 = first. The order of the implementation plan
+
+          ## Priority
+
+          Not the same as severity. Ask in this order:
+
+          1. Does it lose data, open a hole or break normal use now? First.
+          2. Does other work depend on it (a failing build, no tests around the code that must change)? Early, even when it is small.
+          3. Is it cheap and certain? Before what is expensive and uncertain at the same severity.
+          4. Suspected findings get a verification step in the plan first, not a fix.
+
+          ## Before a finding goes in
+
+          - Did you open the file and see it yourself? The reviewer's line number is a claim.
+          - Is there a reason it is right after all: a check elsewhere, a project rule, a test?
+          - Is it one finding in ten places? Then it is one finding with ten locations.
+          - Would the project's maintainer agree that it is a problem for this project, at its size and purpose?
+    add_environment_info: true
+    add_date: true
+    max_consecutive_tool_calls: 3
+    # The user's instruction files (Settings, Instructions), read again on every turn.
+    hooks:
+      turn_start:
+        - type: command
+          command: docker-agent-desktop-mcp instructions
+          timeout: 10
+    toolsets:
+      - type: filesystem
+      - type: git
+      - type: todo
+      - type: user_prompt
+      - type: memory
+        path: ${env.DOCKER_AGENT_DESKTOP_MEMORY_DB}
+      # Standing rules: stage_instruction only stages; the user applies the rule with the Apply card.
+      - type: mcp
+        command: docker-agent-desktop-mcp
+        args: [instruction-tools]
+
+  architecture-reviewer:
+    model: auto
+    description: Reviews the structure, boundaries, state and configuration of a codebase
+    instruction_file: [_desktop/audit-architecture.md, _desktop/audit-reviewer.md]
+    skills:
+      - name: code-review
+        description: "How to find real defects in code and tell them from suspicions - what to check, how to prove a finding from the code, what not to report."
+        instructions: |
+          # Reviewing code
+
+          ## Where real defects are
+
+          - Edges: empty, one, many; zero and negative; missing key, `None`; the first and the last element; text with spaces, quotes, non-ASCII.
+          - Failure paths: what happens when the call fails, times out, returns less. Is the error swallowed, is something left half done (file, lock, transaction, temp file)?
+          - State that outlives a call: caches, globals, retries that repeat an effect, two tasks on the same data.
+          - Boundaries: user input that reaches a path, a shell, SQL, HTML; secrets in logs or error messages.
+          - A change: every caller of what changed; the old behaviour somebody still relies on; the test that still passes for the wrong reason.
+
+          ## Proving a finding
+
+          Write down the path: "called with X at file:line, then Y at file:line, so Z". If a step is "probably" or "if nothing else checks it", go and read that step. If you can't read it, the finding is `strongly_supported` or `suspected`, and you say which step is open.
+
+          Look for the reason it may be right after all: a check in the caller, a guarantee of the type or the framework, a comment or a project rule, a test that covers it.
+
+          ## Not findings
+
+          - Style that the project's formatter or linter decides.
+          - "Could be more efficient" without a case where it matters.
+          - Missing features nobody asked for.
+          - The same problem ten times: report it once and name the places.
+    # Read-only: docker-agent lists and runs only the tools marked read-only.
+    readonly: true
+    add_environment_info: true
+    max_consecutive_tool_calls: 3
+    # The user's instruction files (Settings, Instructions), read again on every turn.
+    hooks:
+      turn_start:
+        - type: command
+          command: docker-agent-desktop-mcp instructions
+          timeout: 10
+    toolsets:
+      - type: filesystem
+      - type: git
+
+  backend-reviewer:
+    model: auto
+    description: Reviews server-side and library code for defects
+    instruction_file: [_desktop/audit-backend.md, _desktop/audit-reviewer.md]
+    skills:
+      - name: code-review
+        description: "How to find real defects in code and tell them from suspicions - what to check, how to prove a finding from the code, what not to report."
+        instructions: |
+          # Reviewing code
+
+          ## Where real defects are
+
+          - Edges: empty, one, many; zero and negative; missing key, `None`; the first and the last element; text with spaces, quotes, non-ASCII.
+          - Failure paths: what happens when the call fails, times out, returns less. Is the error swallowed, is something left half done (file, lock, transaction, temp file)?
+          - State that outlives a call: caches, globals, retries that repeat an effect, two tasks on the same data.
+          - Boundaries: user input that reaches a path, a shell, SQL, HTML; secrets in logs or error messages.
+          - A change: every caller of what changed; the old behaviour somebody still relies on; the test that still passes for the wrong reason.
+
+          ## Proving a finding
+
+          Write down the path: "called with X at file:line, then Y at file:line, so Z". If a step is "probably" or "if nothing else checks it", go and read that step. If you can't read it, the finding is `strongly_supported` or `suspected`, and you say which step is open.
+
+          Look for the reason it may be right after all: a check in the caller, a guarantee of the type or the framework, a comment or a project rule, a test that covers it.
+
+          ## Not findings
+
+          - Style that the project's formatter or linter decides.
+          - "Could be more efficient" without a case where it matters.
+          - Missing features nobody asked for.
+          - The same problem ten times: report it once and name the places.
+    # Read-only: docker-agent lists and runs only the tools marked read-only.
+    readonly: true
+    add_environment_info: true
+    max_consecutive_tool_calls: 3
+    # The user's instruction files (Settings, Instructions), read again on every turn.
+    hooks:
+      turn_start:
+        - type: command
+          command: docker-agent-desktop-mcp instructions
+          timeout: 10
+    toolsets:
+      - type: filesystem
+      - type: git
+
+  frontend-reviewer:
+    model: auto
+    description: Reviews user interface code and its usability
+    instruction_file: [_desktop/audit-frontend.md, _desktop/audit-reviewer.md]
+    skills:
+      - name: code-review
+        description: "How to find real defects in code and tell them from suspicions - what to check, how to prove a finding from the code, what not to report."
+        instructions: |
+          # Reviewing code
+
+          ## Where real defects are
+
+          - Edges: empty, one, many; zero and negative; missing key, `None`; the first and the last element; text with spaces, quotes, non-ASCII.
+          - Failure paths: what happens when the call fails, times out, returns less. Is the error swallowed, is something left half done (file, lock, transaction, temp file)?
+          - State that outlives a call: caches, globals, retries that repeat an effect, two tasks on the same data.
+          - Boundaries: user input that reaches a path, a shell, SQL, HTML; secrets in logs or error messages.
+          - A change: every caller of what changed; the old behaviour somebody still relies on; the test that still passes for the wrong reason.
+
+          ## Proving a finding
+
+          Write down the path: "called with X at file:line, then Y at file:line, so Z". If a step is "probably" or "if nothing else checks it", go and read that step. If you can't read it, the finding is `strongly_supported` or `suspected`, and you say which step is open.
+
+          Look for the reason it may be right after all: a check in the caller, a guarantee of the type or the framework, a comment or a project rule, a test that covers it.
+
+          ## Not findings
+
+          - Style that the project's formatter or linter decides.
+          - "Could be more efficient" without a case where it matters.
+          - Missing features nobody asked for.
+          - The same problem ten times: report it once and name the places.
+    # Read-only: docker-agent lists and runs only the tools marked read-only.
+    readonly: true
+    add_environment_info: true
+    max_consecutive_tool_calls: 3
+    # The user's instruction files (Settings, Instructions), read again on every turn.
+    hooks:
+      turn_start:
+        - type: command
+          command: docker-agent-desktop-mcp instructions
+          timeout: 10
+    toolsets:
+      - type: filesystem
+      - type: git
+
+  quality-reviewer:
+    model: auto
+    description: Reviews tests, build, checks and dependencies
+    instruction_file: [_desktop/audit-quality.md, _desktop/audit-reviewer.md]
+    skills:
+      - name: code-review
+        description: "How to find real defects in code and tell them from suspicions - what to check, how to prove a finding from the code, what not to report."
+        instructions: |
+          # Reviewing code
+
+          ## Where real defects are
+
+          - Edges: empty, one, many; zero and negative; missing key, `None`; the first and the last element; text with spaces, quotes, non-ASCII.
+          - Failure paths: what happens when the call fails, times out, returns less. Is the error swallowed, is something left half done (file, lock, transaction, temp file)?
+          - State that outlives a call: caches, globals, retries that repeat an effect, two tasks on the same data.
+          - Boundaries: user input that reaches a path, a shell, SQL, HTML; secrets in logs or error messages.
+          - A change: every caller of what changed; the old behaviour somebody still relies on; the test that still passes for the wrong reason.
+
+          ## Proving a finding
+
+          Write down the path: "called with X at file:line, then Y at file:line, so Z". If a step is "probably" or "if nothing else checks it", go and read that step. If you can't read it, the finding is `strongly_supported` or `suspected`, and you say which step is open.
+
+          Look for the reason it may be right after all: a check in the caller, a guarantee of the type or the framework, a comment or a project rule, a test that covers it.
+
+          ## Not findings
+
+          - Style that the project's formatter or linter decides.
+          - "Could be more efficient" without a case where it matters.
+          - Missing features nobody asked for.
+          - The same problem ten times: report it once and name the places.
+    # Read-only: docker-agent lists and runs only the tools marked read-only.
+    readonly: true
+    add_environment_info: true
+    max_consecutive_tool_calls: 3
+    # The user's instruction files (Settings, Instructions), read again on every turn.
+    hooks:
+      turn_start:
+        - type: command
+          command: docker-agent-desktop-mcp instructions
+          timeout: 10
+    toolsets:
+      - type: filesystem
+      - type: git
+
+  tester:
+    model: auto
+    description: Runs the project and its tests, reproduces bugs and reports what is true
+    instruction_file: [_desktop/tester.md]
+    skills:
+      - name: run-tests
+        description: "How to find and run a project's tests and report results honestly; use before claiming a change works."
+        instructions: |
+          # Running tests
+
+          1. Look for the project's documented test command in `AGENTS.md`, `CLAUDE.md`, `README*`, `Makefile`, `pyproject.toml`, `package.json` or the CI configuration. Use that one, not one you would have chosen.
+          2. Run the narrowest relevant tests first (one file, one test), then the full suite and the linters if they are reasonably fast. A command that may run for minutes: say so and give it the time, don't cut it short and call it passed.
+          3. Commands run on the user's own machine. Use the project's environment (`uv run`, `npm test`, `.venv`); install nothing outside the project, report what is missing instead.
+          4. Read the end of the output, not only the exit code: "0 tests ran", "no tests collected" and skipped tests are not a pass.
+          5. Report the exact command, the pass/fail/skipped counts and the failure output that matters. Never claim tests passed that you did not run.
+      - name: reproduce-bug
+        description: "How to turn a bug report into a small, repeatable reproduction and tell \"can't reproduce\" from \"does not happen\". Use for any reported failure before it is fixed or tested."
+        instructions: |
+          # Reproducing a bug
+
+          1. Write down what was reported: what was done, what happened, what was expected, on which version. Missing pieces are assumptions: name them.
+          2. Do first exactly what the report says. If it fails as reported, you have a reproduction: now make it small.
+          3. Make it small: one command or one test, the least input, no network and no clock if you can. Remove a part, run again, keep it out if the failure stays.
+          4. Run it three times. The same failure each time is reproducible; a failure only sometimes is flaky, and then note what varied (order, timing, parallel runs).
+          5. Find where it starts, not only where it shows: the first wrong value, the first log line that is off. Read the code there, but report what you saw, and mark what you conclude.
+          6. Save the reproduction where your brief allows (when you only verify: `outputs/verification/`), with the exact command to run it and the output it gives now.
+
+          If it does not fail: say what you ran, on which version and with which data, and what differs from the report (platform, configuration, data you don't have). "Could not reproduce with these steps" is the result, not "works".
+    add_environment_info: true
+    max_consecutive_tool_calls: 3
+    # The user's instruction files (Settings, Instructions), read again on every turn.
+    hooks:
+      turn_start:
+        - type: command
+          command: docker-agent-desktop-mcp instructions
+          timeout: 10
+    toolsets:
+      - type: filesystem
+      - type: shell
+      - type: git
+      - type: todo
+
+# Memories and staged rules run without asking, as in the other built-in agents; fetch,
+# the shell and every file change ask.
+permissions:
+  allow:
+    - add_memory
+    - update_memory
+    - stage_instruction

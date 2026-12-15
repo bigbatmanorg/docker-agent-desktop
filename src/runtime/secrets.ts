@@ -60,7 +60,12 @@ export async function updateKeys(bridge: string, home: string, set: { name: stri
   for (const r of remove) content = removeEnvLine(content, r);
   for (const k of set) content = setEnvLine(content, k.name, k.value);
   if (content === current) return;
-  const proc = await spawnHelper(bridge, ['write-private', '--out', quotePath(p)]);
+  await writePrivate(bridge, p, content);
+}
+
+/** Writes a file only the user can read (mode 0600), through the helper; the text travels on stdin. */
+export async function writePrivate(bridge: string, path: string, content: string): Promise<void> {
+  const proc = await spawnHelper(bridge, ['write-private', '--out', quotePath(path)]);
   let error: string | null = null;
   let done = false;
   proc.onLine((line) => {
@@ -76,5 +81,5 @@ export async function updateKeys(bridge: string, home: string, set: { name: stri
   await proc.writeLine(content.replace(/\n$/, ''));
   await proc.closeStdin();
   const code = await proc.exited;
-  if (!done || code !== 0) throw new Error(`Saving the key file failed: ${error ?? `helper exited with ${code}`}`);
+  if (!done || code !== 0) throw new Error(`Saving ${path} failed: ${error ?? `helper exited with ${code}`}`);
 }

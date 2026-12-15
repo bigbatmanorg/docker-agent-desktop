@@ -28,7 +28,7 @@ export async function collect(): Promise<AboutInfo> {
   return {
     app: window.NL_APPVERSION,
     helper: c ? await helperVersion(c.bridge) : 'not started',
-    dockerAgent: RUNTIME_TAG,
+    dockerAgent: c ? `${c.tag ?? RUNTIME_TAG} (${c.runtime})` : RUNTIME_TAG,
     neutralino: window.NL_VERSION,
     system: `${window.NL_OS} ${window.NL_ARCH}`,
     appHome: c?.home ?? 'unknown',

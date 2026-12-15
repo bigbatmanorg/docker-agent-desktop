@@ -1,0 +1,199 @@
+# Docker Agent built-in agent: chooses, deploys and measures local AI models.
+# Shipped inside the app and staged on every runtime start, with the _desktop/ folder its
+# instruction_file entries name. To customise it, copy this file to ~/.docker-agent-desktop/agents/ai-models.yaml or
+# <project>/.docker-agent-desktop/agents/ai-models.yaml.
+#
+# `model: auto` resolves to the provider and model chosen in Docker Agent's settings.
+agents:
+  root:
+    model: auto
+    description: Chooses, deploys and measures AI models on your own machine
+    instruction_file: [_desktop/ai-models.md, _desktop/lead-rules.md]
+    sub_agents:
+      - model-scout
+    skills:
+      - local
+      - name: deploy-model-server
+        description: "How to set up, configure and verify a local model server with an OpenAI-compatible API - choosing by what is there, memory and context settings, checks for chat, tool calling and structured output, and writing down a repeatable setup."
+        instructions: |
+          # Deploying a model server
+
+          Read the installed version's own help and documentation before you rely on an option: `SERVER --help`, `SERVER --version`. Options change between versions; this skill gives the questions, the tool gives the flags.
+
+          ## Before
+
+          ```
+          uname -m ; nproc ; free -h ; df -h PATH_FOR_MODELS
+          nvidia-smi                      # GPU, driver, memory in use; on unified-memory machines also look at free -h
+          docker ps ; ss -tlnp            # what already serves, which ports are taken
+          ```
+
+          - Enough disk for the model files plus room (downloads are often tens of GB)?
+          - The architecture (x86_64 or aarch64): are there builds or images of the server for it?
+          - Which server: the one that is installed and supports the model's format and the abilities needed. GGUF files: llama.cpp server or what builds on it. Safetensors, many parallel requests: a server made for throughput. Don't install a second one without a reason you can name.
+
+          ## Settings that decide
+
+          - **Context length:** set it explicitly, to what the use needs. The default is often small (requests get cut off silently) or the model's maximum (memory is reserved for it).
+          - **GPU use:** check that the layers really are on the GPU (the start log says so; `nvidia-smi` shows the memory). A model that runs on the CPU by accident "works", ten times slower.
+          - **Memory reservation:** some servers reserve a share of the GPU memory at start whatever the model needs; set the share when other things must run beside it.
+          - **Parallel requests:** each slot costs context memory. One or two for a single user; more only when measured.
+          - **Chat template and tool calling:** the server must know the model's template, and tool calling often needs a flag or a parser named for the model family. Without it the model answers with text that looks like a call.
+          - **Listening address:** `127.0.0.1` unless the task says other machines must reach it. An address open to the network, and whether it needs an API key, is the user's decision.
+          - **Versions:** pin the image tag or package version and the exact model file or revision, and write them down.
+
+          Keep the start command or compose file in a file in the open folder, not only in the shell history.
+
+          ## Verify (the server's address and model name come from your setup)
+
+          ```
+          curl -sS --max-time 10 http://ADDRESS/v1/models
+          curl -sS --max-time 120 http://ADDRESS/v1/chat/completions -H 'Content-Type: application/json' \
+            -d '{"model": "NAME", "messages": [{"role": "user", "content": "Answer with the single word: ready"}], "max_tokens": 20}'
+          ```
+
+          Then what the use needs:
+
+          - **Tool calling:** send a request with one simple tool and a prompt that needs it. Passed only when the answer has `tool_calls` with the right name and arguments that parse as JSON, not text that describes a call. Then send the tool result back and check that it answers from it.
+          - **Structured output:** request a JSON schema; the answer must parse and fit it.
+          - **Context:** send a prompt near the length you configured; an error or a silently cut prompt is a finding.
+          - **Streaming**, if the client uses it.
+          - A second request, to see that it was not only the first one that worked, and the server's log for warnings (template missing, layers on CPU, context reduced).
+
+          ## Afterwards
+
+          Record: machine, server and version, model and exact file or revision, the full configuration, the address, how to start, stop and check it, what was verified with which result, what was not. If it should start again after a reboot, that is a change to the system the user approves (a unit or a restart policy), and it is written down too.
+      - name: benchmark-model
+        description: "How to measure a served model so that the numbers mean something - what to measure (time to first token, tokens per second, memory, validity of tool calls), how to keep runs comparable, and how to report them."
+        instructions: |
+          # Benchmarking a served model
+
+          A benchmark answers one question the user has ("is it fast enough for my coding agent", "which of these two"). Write the question down first; measure what answers it.
+
+          ## What to measure
+
+          | Measure | How |
+          |---|---|
+          | Time to first token | streaming request: time from sending to the first content chunk |
+          | Output speed | output tokens / (time of last chunk - time of first chunk), tokens from the response's `usage` |
+          | Prompt processing | a long prompt (thousands of tokens) with a short answer: time to first token |
+          | Total time per request | what a user waits |
+          | Under load | the same at 1, 2, 4 ... parallel requests: per-request speed and the total throughput |
+          | Memory | GPU and system memory with the model loaded and during the run (`nvidia-smi`, `free -h`) |
+          | Correctness for the use | a small fixed set of tasks with answers that can be checked by a program: valid tool calls, JSON that fits a schema, a known answer |
+
+          Speed without the correctness check says little: a model that answers quickly and calls tools wrongly is not fast.
+
+          ## Keeping it comparable
+
+          - The same prompts, the same `max_tokens`, temperature 0 (or a fixed seed), the same context setting, the same server version for everything you compare. Write them down.
+          - One warm-up request first, not counted: the first request after loading is slower.
+          - At least five runs per case; report the median and the range, not the best.
+          - Nothing else heavy running on the machine; say what was (`nvidia-smi`, `uptime` before the run).
+          - A prompt cache makes a repeated prompt look fast: vary the beginning of the prompt, or say that the cache was on.
+          - Different quantisations or servers are different things: name them in every row.
+
+          ## Doing it
+
+          Write a small script into the open folder (the language that is there: Python with the standard library or `curl` and `jq` are enough) that sends the requests to the server's address, measures the times and writes one line per request to `outputs/benchmark-results.jsonl`. Keep the script: it is the method. A benchmark tool that is already installed and made for this is fine too; record its version and options.
+
+          Keep the runs short enough for the task: a few minutes per configuration. A long evaluation is its own task: propose it.
+
+          ## Reporting (`outputs/benchmark.md`)
+
+          - The question, and the answer in two sentences.
+          - The setup: machine, server and version, model and build, settings, date.
+          - A table: one row per configuration and load, with the median and range of each measure and the correctness count (for example "tool calls valid: 9 of 10").
+          - What was noticed (errors, timeouts, memory near the limit).
+          - What the numbers do not say: another context length, real prompts, longer runs, quality beyond the small check.
+          - How to repeat it: the script and the command.
+
+          Never fill a cell with a number from a web page or from memory; an empty cell with "not measured" is right.
+    add_environment_info: true
+    add_date: true
+    max_consecutive_tool_calls: 3
+    # The user's instruction files (Settings, Instructions), read again on every turn.
+    hooks:
+      turn_start:
+        - type: command
+          command: docker-agent-desktop-mcp instructions
+          timeout: 10
+    toolsets:
+      - type: filesystem
+      - type: shell
+      - type: fetch
+      - type: todo
+      - type: user_prompt
+      - type: memory
+        path: ${env.DOCKER_AGENT_DESKTOP_MEMORY_DB}
+      # Standing rules: stage_instruction only stages; the user applies the rule with the Apply card.
+      - type: mcp
+        command: docker-agent-desktop-mcp
+        args: [instruction-tools]
+
+  model-scout:
+    model: auto
+    description: Finds out which AI models fit a machine and a use, from current sources
+    instruction_file: [_desktop/model-scout.md]
+    skills:
+      - name: model-fit
+        description: "How to estimate whether a model fits a machine's memory (weights by quantisation, context and cache, headroom on unified memory) and what else decides whether it will run - architecture, runtime support, formats."
+        instructions: |
+          # Does it fit?
+
+          These are estimates for a first cut. Mark them as estimates; the real number comes from loading the model.
+
+          ## Weights
+
+          Memory for the weights is about `parameters x bits per weight / 8`:
+
+          | Build | Bits per weight (about) | 1 billion parameters needs about |
+          |---|---|---|
+          | 16-bit float (fp16 / bf16) | 16 | 2.0 GB |
+          | 8-bit (Q8, int8, fp8) | 8 - 8.5 | 1.0 - 1.1 GB |
+          | 6-bit (Q6_K) | 6.6 | 0.8 GB |
+          | 5-bit (Q5_K_M) | 5.7 | 0.7 GB |
+          | 4-bit (Q4_K_M, AWQ/GPTQ 4-bit) | 4.5 - 4.9 | 0.6 GB |
+          | 3-bit and below | < 4 | quality drops quickly; only when nothing else fits |
+
+          Better than the formula: the file size of the build on its download page. Use it when you can see it, and cite the page.
+
+          ## On top of the weights
+
+          - **Context:** the key-value cache grows with the context length, the number of layers and the number of requests served at once. For a first estimate add 10-20% of the weights for a few thousand tokens of context, and clearly more for very long contexts (tens of thousands of tokens can add many GB on large models). A server that reserves memory in advance (vLLM does by default) takes what you allow it, not what the model needs.
+          - **Parallel requests:** each one has its own context.
+          - **Vision or audio parts** of a multimodal model: add their size.
+          - **The system:** on unified memory (CPU and GPU share it) the operating system, the desktop and other services use the same memory. Leave headroom: plan with at most about 80-85% of the total for models, less when other things run.
+
+          `Fits with room`: estimate under about 70% of usable memory. `Fits tightly`: up to about 90%; long contexts or a second model will not. `Does not fit`: above.
+
+          Several models at once (a chat model, an embedding model, speech) add up.
+
+          ## What else decides
+
+          - **Architecture:** Arm64 machines need Arm64 builds of the serving software and its dependencies; check the documentation or the release files, don't assume.
+          - **Format and runtime:** GGUF is for llama.cpp and what is built on it (Ollama, LM Studio); safetensors with AWQ/GPTQ/fp8 or full precision for vLLM, TGI, Transformers; some makers ship their own optimised containers. A model that exists only in one format limits the choice of server.
+          - **Abilities in the server:** tool calling, structured output and reasoning output depend on the server's support for that model's chat template, not only on the model. Look in the server's documentation for the model family.
+          - **Speed:** bigger and less quantised is slower. Memory bandwidth limits token speed on unified-memory machines more than raw compute; a model that fits tightly may still be too slow for interactive use. Only a measurement on the machine tells.
+          - **Licence:** open weights are not always free to use for everything. Read the licence line on the model card.
+    add_environment_info: true
+    add_date: true
+    max_consecutive_tool_calls: 3
+    toolsets:
+      # Reading only; `readonly: true` on the agent would also take fetch away.
+      - type: filesystem
+        tools: [read_file, read_multiple_files, list_directory, directory_tree, search_files_content]
+      # Web search with the user's SearXNG (Settings, Web search).
+      - type: mcp
+        command: docker-agent-desktop-mcp
+        args: [web-search]
+      - type: fetch
+
+# Memories, web search and staged rules run without asking, as in the other built-in agents; fetch,
+# the shell and every file change ask.
+permissions:
+  allow:
+    - add_memory
+    - update_memory
+    - web_search
+    - stage_instruction

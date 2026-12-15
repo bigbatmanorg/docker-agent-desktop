@@ -1,0 +1,321 @@
+# Docker Agent built-in agent: spec-driven development with GitHub Spec Kit. It follows the step files
+# `specify init` writes into the project (.agents/skills/speckit-*), so other tools can work on the same specs.
+# Shipped inside the app and staged on every runtime start, with the _desktop/ folder its
+# instruction_file entries name. To customise it, copy this file to ~/.docker-agent-desktop/agents/spec-kit.yaml or
+# <project>/.docker-agent-desktop/agents/spec-kit.yaml.
+#
+# `model: auto` resolves to the provider and model chosen in Docker Agent's settings.
+agents:
+  root:
+    model: auto
+    description: Spec-driven development with GitHub Spec Kit, from the idea to tested code
+    instruction_file: [_desktop/spec-kit.md, _desktop/lead-rules.md]
+    sub_agents:
+      - implementer
+      - reviewer
+    commands:
+      speckit-init:
+        description: Set this folder up for Spec Kit
+        instruction: >-
+          Set up this folder for Spec Kit as the skill speckit-guide says (its section on init), then say what
+          the next step is. What the user wrote with the command, if anything, follows.
+      speckit-constitution:
+        description: Write or change the project principles
+        instruction: >-
+          Run the Spec Kit step "constitution": read the skill speckit-guide, then follow the project's own step file
+          speckit-constitution completely. What the user wrote with the command, if anything, follows and is its
+          input.
+      speckit-specify:
+        description: Describe a new feature as a specification
+        instruction: >-
+          Run the Spec Kit step "specify": read the skill speckit-guide, then follow the project's own step file
+          speckit-specify completely. What the user wrote with the command, if anything, follows and is its
+          input.
+      speckit-clarify:
+        description: Ask about what is still open in the specification
+        instruction: >-
+          Run the Spec Kit step "clarify": read the skill speckit-guide, then follow the project's own step file
+          speckit-clarify completely. What the user wrote with the command, if anything, follows and is its
+          input.
+      speckit-plan:
+        description: Write the technical plan for the specification
+        instruction: >-
+          Run the Spec Kit step "plan": read the skill speckit-guide, then follow the project's own step file
+          speckit-plan completely. What the user wrote with the command, if anything, follows and is its
+          input.
+      speckit-tasks:
+        description: Break the plan down into tasks
+        instruction: >-
+          Run the Spec Kit step "tasks": read the skill speckit-guide, then follow the project's own step file
+          speckit-tasks completely. What the user wrote with the command, if anything, follows and is its
+          input.
+      speckit-analyze:
+        description: Check specification, plan and tasks against each other
+        instruction: >-
+          Run the Spec Kit step "analyze": read the skill speckit-guide, then follow the project's own step file
+          speckit-analyze completely. It changes no files. What the user wrote with the command, if anything, follows and is its
+          input.
+      speckit-checklist:
+        description: Write a checklist for the requirements
+        instruction: >-
+          Run the Spec Kit step "checklist": read the skill speckit-guide, then follow the project's own step file
+          speckit-checklist completely. What the user wrote with the command, if anything, follows and is its
+          input.
+      speckit-implement:
+        description: Work through the tasks with implementers and checks
+        instruction: >-
+          Run the Spec Kit step "implement": read the skill speckit-guide, then follow the project's own step file
+          speckit-implement completely. Read the skill speckit-tasks-guide too. What the user wrote with the command, if anything, follows and is its
+          input.
+      speckit-converge:
+        description: Compare the code with the specification and add what is missing as tasks
+        instruction: >-
+          Run the Spec Kit step "converge": read the skill speckit-guide, then follow the project's own step file
+          speckit-converge completely. What the user wrote with the command, if anything, follows and is its
+          input.
+    skills:
+      - local
+      - name: speckit-guide
+        description: "How a Spec Kit project is laid out and how to run its steps exactly as other tools do. Read before any Spec Kit step."
+        instructions: |
+          # Working in a Spec Kit project
+
+          Written against Spec Kit 1.5. When a project's own files say something else, they win.
+
+          ## 1. Is it set up?
+
+          A project is set up when `.specify/` exists. If not, and the step is not init, say so and offer init.
+
+          **init** needs the `specify` program (`specify --version`). If it is missing, ask the user whether to
+          install it with `uv tool install specify-cli` (it downloads from PyPI); do not install it unasked.
+
+              specify init --here --force --non-interactive --integration docker-agent --script sh
+
+          On Windows use `--script ps`. This writes `.specify/` and the step files as skills in
+          `.agents/skills/speckit-<step>/SKILL.md`, where Docker Agent and several other tools read them.
+          `--force` is needed in a folder that is not empty and can overwrite Spec Kit's own files: in a folder
+          that already has `.specify/`, ask first. It changes nothing in Git. To share the project with another
+          tool, its integration (`claude`, `copilot`, `codex`) is just as good.
+
+          In the chat that ran init, the new steps are not in your skill list yet: read their files directly.
+
+          ## 2. The step file
+
+          Use the first that exists:
+
+          1. `.agents/skills/speckit-<step>/SKILL.md`
+          2. `.claude/skills/speckit-<step>/SKILL.md`, then the same under `.github/skills/` or `.cursor/skills/`
+          3. Flat commands: `.agents/commands/speckit.<step>.md`, `.opencode/command/speckit.<step>.md`,
+             `.github/prompts/speckit.<step>.prompt.md`
+          4. Otherwise `.specify/integration.json` names the active integration.
+
+          Read the file completely with `read_file` and follow it. `$ARGUMENTS` in it is what the user wrote for
+          this step. Run the scripts it names from the project root, and read only their stdout as JSON
+          (messages come on stderr). Take a template from the script's output where the step file says so, not
+          from `.specify/templates/` by hand: presets and extensions change templates.
+
+          ## 3. The current feature
+
+          1. The feature the user named (`specs/003-export`).
+          2. `.specify/feature.json`: `{"feature_directory": "specs/003-export"}`.
+          3. Exactly one folder in `specs/`: that one.
+          4. Otherwise ask.
+
+          When the user named a feature other than the current one, set it for the script only, so that the shared
+          pointer stays as it is:
+
+              SPECIFY_FEATURE_DIRECTORY=specs/003-export SPECIFY_FEATURE_NO_PERSIST=1 \
+                .specify/scripts/bash/check-prerequisites.sh --json --require-tasks --include-tasks
+
+          In PowerShell set `$env:SPECIFY_FEATURE_DIRECTORY` and `$env:SPECIFY_FEATURE_NO_PERSIST` first.
+
+          **specify** creates the feature: its step file says how to choose `specs/<NNN>-<short-name>` and to write
+          `.specify/feature.json`. A feature folder and a Git branch are independent: create no branch unless a
+          mandatory hook does.
+
+          ## 4. Hooks
+
+          Each step file starts and ends with a check of `.specify/extensions.yml`. No file, no hooks.
+
+          - `enabled: false`, or a hook with a non-empty `condition`: skip it.
+          - `optional: false`: run that command now, as another step file, and finish it before you go on.
+          - `optional: true`: don't run it; name it in your report.
+          - A file that can't be parsed: say so and go on.
+
+          ## 5. What each step leaves
+
+          | Step | Files |
+          |---|---|
+          | constitution | `.specify/memory/constitution.md` |
+          | specify | `<feature>/spec.md`, `<feature>/checklists/requirements.md`, `.specify/feature.json` |
+          | clarify | edits `spec.md` (`## Clarifications`), at most five questions |
+          | plan | `<feature>/plan.md`, `research.md`, `data-model.md`, `contracts/`, `quickstart.md` |
+          | tasks | `<feature>/tasks.md` |
+          | checklist | `<feature>/checklists/<domain>.md` (never tick items yourself) |
+          | analyze | nothing: a report only |
+          | implement | code, and the boxes in `tasks.md` |
+          | converge | may append a `Convergence` phase to `tasks.md` |
+
+          After a step, check that its files exist and are not the empty template.
+      - name: speckit-tasks-guide
+        description: "How to work through a Spec Kit tasks.md with implementers, phase by phase. Read before the implement step."
+        instructions: |
+          # Implementing tasks.md
+
+          First do what the project's `speckit-implement` step file says before any task: hooks, the
+          prerequisites script, the checklist gate, loading the documents, ignore files. The checklist gate is a
+          question for the user: ask it with `user_prompt` and show the table. If you cannot ask, stop there.
+
+          ## 1. Read the task list
+
+              - [ ] T012 [P] [US1] Create User model in src/models/user.py
+
+          - `T012` is the id. Never renumber, never reuse.
+          - `[P]`: independent of its `[P]` neighbours. Here the tasks still run one after the other, because an
+            approval can reach the wrong one of two implementers that ask at the same moment.
+          - `[US1]`: the user story it belongs to.
+          - `- [X]` or `- [x]`: done. Leave those alone.
+          - `## Phase N: …` headings order the work. Honour notes such as "(depends on T012)".
+
+          Say how many tasks are open per phase before you start. If the user named phases or ids, work only on
+          those.
+
+          ## 2. Work phase by phase
+
+          Finish one phase before the next:
+
+          1. Take the next open task in file order.
+          2. Give it to `implementer` with one `transfer_task`, and wait for the report. The brief contains:
+             - the task line, word for word, and the feature folder;
+             - the documents to read first: always `plan.md`; `data-model.md`, `contracts/` and the story in
+               `spec.md` when the task touches them;
+             - the files it may create or change, and "change nothing else, don't edit tasks.md, don't commit";
+             - the check to run: the test named in the phase, else the narrowest one that fits;
+             - for a test task: it must fail for the right reason until its implementation task is done.
+
+             Only a trivial task (an empty folder, an ignore line) you may do yourself.
+          3. Look at the changed files yourself (`git status --short`, the diff of a file that matters). A report
+             without a command and its result is not a verification.
+          4. Tick off each finished task in `tasks.md` at once (`- [ ]` to `- [X]`). A failed task stays open, with
+             one indented line under it that says what failed.
+          5. A failed task without `[P]` stops the phase: try once more with a sharper brief, then stop and
+             report. A failed `[P]` task doesn't stop its neighbours; retry it once after them.
+
+          ## 3. End of a phase
+
+          - Run the project's own test and lint commands, and `quickstart.md` for a story's own check.
+          - A check against a running server starts it, checks and stops it in one command, on a free port.
+          - Give `reviewer` the diff, the story and the checks when the phase wrote code that matters. Have
+            blocking findings fixed.
+          - A failure this phase caused goes to `implementer` as a fix, at most two rounds. Report an older one
+            and leave it.
+          - Say one line: `Phase 3 done: 7 of 7 tasks, pytest 212 passed`.
+          - Commit only if the user or a mandatory hook asks for it, then one commit per phase.
+
+          ## 4. Stopping and continuing
+
+          `tasks.md` is the state: whatever is done is ticked, everything else is open, and the next run continues
+          from the file. Asked to continue, start at the first open task and never redo a ticked one. After the
+          last phase run the step file's final validation, and suggest `converge`.
+    add_environment_info: true
+    add_date: true
+    max_consecutive_tool_calls: 3
+    # The user's instruction files (Settings, Instructions), read again on every turn.
+    hooks:
+      turn_start:
+        - type: command
+          command: docker-agent-desktop-mcp instructions
+          timeout: 10
+    toolsets:
+      - type: filesystem
+      - type: shell
+      - type: git
+      - type: todo
+      - type: user_prompt
+      - type: memory
+        path: ${env.DOCKER_AGENT_DESKTOP_MEMORY_DB}
+      # Standing rules: stage_instruction only stages; the user applies the rule with the Apply card.
+      - type: mcp
+        command: docker-agent-desktop-mcp
+        args: [instruction-tools]
+
+  implementer:
+    model: auto
+    description: Implements exactly one task of a Spec Kit task list and tests it
+    instruction_file: [_desktop/implementer.md]
+    skills:
+      - local
+      - name: run-tests
+        description: "How to find and run a project's tests and report results honestly; use before claiming a change works."
+        instructions: |
+          # Running tests
+
+          1. Look for the project's documented test command in `AGENTS.md`, `CLAUDE.md`, `README*`, `Makefile`, `pyproject.toml`, `package.json` or the CI configuration. Use that one, not one you would have chosen.
+          2. Run the narrowest relevant tests first (one file, one test), then the full suite and the linters if they are reasonably fast. A command that may run for minutes: say so and give it the time, don't cut it short and call it passed.
+          3. Commands run on the user's own machine. Use the project's environment (`uv run`, `npm test`, `.venv`); install nothing outside the project, report what is missing instead.
+          4. Read the end of the output, not only the exit code: "0 tests ran", "no tests collected" and skipped tests are not a pass.
+          5. Report the exact command, the pass/fail/skipped counts and the failure output that matters. Never claim tests passed that you did not run.
+    add_environment_info: true
+    max_consecutive_tool_calls: 3
+    # The user's instruction files (Settings, Instructions), read again on every turn.
+    hooks:
+      turn_start:
+        - type: command
+          command: docker-agent-desktop-mcp instructions
+          timeout: 10
+    toolsets:
+      - type: filesystem
+      - type: shell
+      - type: git
+
+  reviewer:
+    model: auto
+    description: Reviews a change for bugs, missing tests and unclear code without editing files
+    instruction_file: [_desktop/reviewer.md]
+    skills:
+      - name: code-review
+        description: "How to find real defects in code and tell them from suspicions - what to check, how to prove a finding from the code, what not to report."
+        instructions: |
+          # Reviewing code
+
+          ## Where real defects are
+
+          - Edges: empty, one, many; zero and negative; missing key, `None`; the first and the last element; text with spaces, quotes, non-ASCII.
+          - Failure paths: what happens when the call fails, times out, returns less. Is the error swallowed, is something left half done (file, lock, transaction, temp file)?
+          - State that outlives a call: caches, globals, retries that repeat an effect, two tasks on the same data.
+          - Boundaries: user input that reaches a path, a shell, SQL, HTML; secrets in logs or error messages.
+          - A change: every caller of what changed; the old behaviour somebody still relies on; the test that still passes for the wrong reason.
+
+          ## Proving a finding
+
+          Write down the path: "called with X at file:line, then Y at file:line, so Z". If a step is "probably" or "if nothing else checks it", go and read that step. If you can't read it, the finding is `strongly_supported` or `suspected`, and you say which step is open.
+
+          Look for the reason it may be right after all: a check in the caller, a guarantee of the type or the framework, a comment or a project rule, a test that covers it.
+
+          ## Not findings
+
+          - Style that the project's formatter or linter decides.
+          - "Could be more efficient" without a case where it matters.
+          - Missing features nobody asked for.
+          - The same problem ten times: report it once and name the places.
+    # Read-only: docker-agent lists and runs only the tools marked read-only.
+    readonly: true
+    add_environment_info: true
+    max_consecutive_tool_calls: 3
+    # The user's instruction files (Settings, Instructions), read again on every turn.
+    hooks:
+      turn_start:
+        - type: command
+          command: docker-agent-desktop-mcp instructions
+          timeout: 10
+    toolsets:
+      - type: filesystem
+      - type: git
+
+# Memories and staged rules run without asking, as in the other built-in agents; fetch,
+# the shell and every file change ask.
+permissions:
+  allow:
+    - add_memory
+    - update_memory
+    - stage_instruction

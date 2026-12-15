@@ -63,10 +63,10 @@ export function parseAgentModels(v: unknown): AgentModels {
 }
 
 /** The members of the built-in team that can have their own model (1.1 M4); the lead uses `agentModels.team`. */
-export const TEAM_ROLES = ['coder', 'reviewer', 'researcher'] as const;
+export const TEAM_ROLES = ['coder', 'reviewer', 'tester', 'researcher'] as const;
 export type TeamRole = (typeof TEAM_ROLES)[number];
 
-/** settings.json `roleModels` (1.1 M4): `{ team: { coder?: ref, reviewer?: ref, researcher?: ref } }`. */
+/** settings.json `roleModels` (1.1 M4): `{ team: { coder?: ref, reviewer?: ref, tester?: ref, researcher?: ref } }`. */
 export type RoleModels = { team?: Partial<Record<TeamRole, string>> };
 
 /** The valid entries of a `roleModels` value: only the built-in team's roles, only model refs. */

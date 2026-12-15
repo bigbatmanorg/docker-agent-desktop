@@ -25,16 +25,23 @@ const OPTS: Record<string, string> = { apiVersion: 'api_version', region: 'regio
  */
 export function engineSetup(s: ProviderSettings): EngineSetup {
   const lines = ['version: v1'];
-  const blocks: string[][] = [];
+  const blocks = Object.values(providerBlocks(s));
+  if (blocks.length) lines.push('providers:', ...blocks.flat());
+  return { configYaml: lines.join('\n') + '\n', defaultModel: s.defaultModel };
+}
+
+/** The lines below `providers:`, by provider; a provider that needs no block has none. */
+export function providerBlocks(s: Pick<ProviderSettings, 'providers'>): Record<string, string[]> {
+  const blocks: Record<string, string[]> = {};
   for (const p of s.providers) {
     if (p.kind === 'custom') {
-      blocks.push([
+      blocks[p.id] = [
         `  ${p.id}:`,
         '    api_type: openai_chatcompletions',
         `    base_url: ${yamlString(p.baseUrl.replace(/\/+$/, ''))}`,
         // A token_key whose variable is not set stops the model from starting: only with a key.
         ...(p.keyVar ? [`    token_key: ${p.keyVar}`] : []),
-      ]);
+      ];
       continue;
     }
     if (p.kind !== 'catalog') continue;
@@ -42,16 +49,15 @@ export function engineSetup(s: ProviderSettings): EngineSetup {
     const base = o.baseUrl ?? templateBaseUrl(p.id, o);
     const opts = Object.entries(OPTS).flatMap(([k, name]) => (o[k as keyof typeof o] ? [`      ${name}: ${yamlString(o[k as keyof typeof o]!)}`] : []));
     if (!base && !opts.length && underlyingProvider(p.id) === p.id) continue;
-    blocks.push([
+    blocks[p.id] = [
       `  ${p.id}:`,
       `    provider: ${underlyingProvider(p.id)}`,
       ...(base ? [`    base_url: ${yamlString(base.replace(/\/+$/, ''))}`] : []),
       ...(p.keyVar ? [`    token_key: ${p.keyVar}`] : []),
       ...(opts.length ? ['    provider_opts:', ...opts] : []),
-    ]);
+    ];
   }
-  if (blocks.length) lines.push('providers:', ...blocks.flat());
-  return { configYaml: lines.join('\n') + '\n', defaultModel: s.defaultModel };
+  return blocks;
 }
 
 /** The built-in agents' shared memory (0.5 milestone 4): one file for every folder and window. */

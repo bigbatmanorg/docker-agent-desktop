@@ -1,0 +1,83 @@
+# Docker Agent built-in agent: web research with several researchers and a fact-checker.
+# Shipped inside the app and staged on every runtime start, with the _desktop/ folder its
+# instruction_file entries name. To customise it, copy this file to ~/.docker-agent-desktop/agents/research.yaml or
+# <project>/.docker-agent-desktop/agents/research.yaml.
+#
+# `model: auto` resolves to the provider and model chosen in Docker Agent's settings.
+agents:
+  root:
+    model: auto
+    description: Researches a question on the web and writes a report with a link for every claim
+    instruction_file: [_desktop/research-lead.md, _desktop/lead-rules.md]
+    sub_agents:
+      - web-researcher
+      - fact-checker
+    skills:
+      - local
+    add_environment_info: true
+    add_date: true
+    max_consecutive_tool_calls: 3
+    # The user's instruction files (Settings, Instructions), read again on every turn.
+    hooks:
+      turn_start:
+        - type: command
+          command: docker-agent-desktop-mcp instructions
+          timeout: 10
+    toolsets:
+      - type: filesystem
+      # Web search with the user's SearXNG (Settings, Web search).
+      - type: mcp
+        command: docker-agent-desktop-mcp
+        args: [web-search]
+      - type: fetch
+      - type: todo
+      - type: user_prompt
+      - type: memory
+        path: ${env.DOCKER_AGENT_DESKTOP_MEMORY_DB}
+      # Standing rules: stage_instruction only stages; the user applies the rule with the Apply card.
+      - type: mcp
+        command: docker-agent-desktop-mcp
+        args: [instruction-tools]
+
+  web-researcher:
+    model: auto
+    description: Answers one question from the web, with a link for every finding
+    instruction_file: [_desktop/web-researcher.md]
+    add_environment_info: true
+    add_date: true
+    max_consecutive_tool_calls: 3
+    toolsets:
+      # Reading only; `readonly: true` on the agent would also take fetch away.
+      - type: filesystem
+        tools: [read_file, read_multiple_files, list_directory, directory_tree, search_files_content]
+      # Web search with the user's SearXNG (Settings, Web search).
+      - type: mcp
+        command: docker-agent-desktop-mcp
+        args: [web-search]
+      - type: fetch
+
+  fact-checker:
+    model: auto
+    description: Checks the claims of a draft report against the pages they link to
+    instruction_file: [_desktop/fact-checker.md]
+    add_environment_info: true
+    add_date: true
+    max_consecutive_tool_calls: 3
+    toolsets:
+      # Reading only; `readonly: true` on the agent would also take fetch away.
+      - type: filesystem
+        tools: [read_file, read_multiple_files, list_directory, directory_tree, search_files_content]
+      # Web search with the user's SearXNG (Settings, Web search).
+      - type: mcp
+        command: docker-agent-desktop-mcp
+        args: [web-search]
+      - type: fetch
+
+# Memories, web search and staged rules run without asking, as in the other built-in agents; fetch,
+# the shell and every file change ask.
+permissions:
+  allow:
+    - add_memory
+    - update_memory
+    - web_search
+    - stage_instruction

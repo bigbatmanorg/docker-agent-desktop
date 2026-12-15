@@ -58,12 +58,40 @@ command again on either system.
    (for example `http://gateway.example.test:4000/v1`) and key, press **Test** to list its models,
    pick a default model, **Save**. The key is stored only in `~/.docker-agent-desktop/.env` (0600).
    If you already use the `docker-agent` CLI, you can instead switch on **Use the Docker Agent CLI
-   configuration** in Settings; the app reads it and never writes it.
+   configuration** in Settings; the app then reads it and writes nothing there.
 2. **New chat**: choose the folder (or add one with **Choose a folder…**), the agent and the model, and
    type the first message. Agents ask before changing files or running commands. Star a chat to list it
    under **Starred**; Agents, Settings, Runs and About are the buttons at the bottom of the left panel.
 3. A folder with its own `docker-agent.yaml` (`.yml`, `.hcl`) runs that configuration in place, after
    you trust it; Docker Agent asks again when the file changes. Otherwise the bundled agents are used.
+
+## In the terminal too
+
+The app and the command line use one docker-agent. If you have none, the app installs it as Docker's
+`agent` plugin (`~/.docker/cli-plugins/docker-agent`), on Linux also as `~/.local/bin/docker-agent`, and
+copies your providers, keys, default model and agents to `~/.config/cagent`. In a project folder:
+
+```bash
+docker agent run team
+```
+
+Without Docker, use `docker-agent run team`. An installed docker-agent is used when it is the version this
+app needs or a later 1.x, and is never replaced otherwise. Entries you wrote in `~/.config/cagent`
+yourself are never changed. Settings → **Set up the command line too** turns this off.
+
+## Built-in agents
+
+| Agent | For |
+|---|---|
+| `assistant` | everyday questions, files and commands |
+| `team` | changes in code: a lead with coder, reviewer, tester and researcher |
+| `spec-kit` | [GitHub Spec Kit](https://github.com/github/spec-kit): `/speckit-init`, then `/speckit-specify`, `/speckit-plan`, `/speckit-tasks`, `/speckit-implement`. Needs the `specify` program |
+| `research` | web research with a fact-checker; needs a SearXNG address in Settings |
+| `audit` | a codebase audit by four read-only reviewers and a tester |
+| `architect` | decisions, designs and specifications before building |
+| `infrastructure` | Linux hosts, Docker, Proxmox and networks; asks before it changes anything |
+| `ai-models` | choosing, deploying and measuring local models |
+| `builder` | creating your own agents (in the app only) |
 
 ## Background service (optional)
 

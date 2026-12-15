@@ -20,7 +20,8 @@ Rows marked "(Windows too)" were also checked on Windows Server 2022; the others
 | Alias options (`--yolo`, `--model`, `--safety`) | Unsupported | Never adopted; yolo would bypass approvals |
 | CLI built-in `default` agent | Partial | `serve api default` works in the engine, but Docker Agent uses its bundled agents in that place |
 | Flavors (`--flavor`) | CLI fallback | Not exposed in the desktop |
-| Shared `~/.config/cagent/config.yaml` providers | Partial | Read-only for aliases; Docker Agent providers stay in Docker Agent's engine config (no silent merge, no migration UI yet) |
+| Shared `~/.config/cagent` (providers, keys, default model, agents) | GUI, on by default | Merged without touching the user's entries; integration test runs every agent by alias on v1.168.1 and v1.171.0; app window with an empty home folder. Sign-ins (ChatGPT and others) are not shared |
+| One engine for the app and the CLI | GUI (Linux), Windows not run | Unit tests on real folders; app window installed the plugin and launcher |
 | Skills, MCP, MCP OAuth | GUI (inherited) | Integration `skills`, `mcp` tests; not re-checked by hand |
 | Hooks from native config | Partial | Engine runs them; trust prompt guards; no hook-specific GUI check |
 | Sandbox (`--sandbox`, kits), cloud sandbox | CLI fallback | Not exposed |

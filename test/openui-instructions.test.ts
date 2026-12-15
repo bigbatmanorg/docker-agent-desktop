@@ -14,7 +14,7 @@ import { builtinCalls, parseBlock } from '../src/client/openui-text.ts';
 import { splitResponse } from '../src/client/openui-split.ts';
 import { estimateTokens, EXAMPLES, openuiPrompt } from '../src/openui/prompt.ts';
 import { ACTIONS, COMPONENT_NAMES, componentTable } from '../src/openui/registry.ts';
-import { SHARED_FILES, PLAIN_POLICY, stageAgents, withRoleModels, type StageOps } from '../src/runtime/staging.ts';
+import { BUILT_IN_AGENTS, SHARED_FILES, PLAIN_POLICY, stageAgents, withRoleModels, type StageOps } from '../src/runtime/staging.ts';
 import { TEAM_ROLES, parseRoleModels, teamRoleRefs } from '../src/runtime/models.ts';
 
 const shared = (name: string) => readFileSync(resolve('resources/agents/_desktop', name), 'utf8');
@@ -74,11 +74,12 @@ describe('built-in agent files', () => {
     expect(a).toContain('instruction_file: [_desktop/assistant.md, _desktop/computer-use.md, _desktop/openui-lang.md, _desktop/presentation.md]');
     expect(t).toContain('instruction_file: [_desktop/team-lead.md, _desktop/openui-lang.md, _desktop/presentation.md]');
     expect(a).not.toMatch(/^\s+instruction:/m);
-    // coder, reviewer, researcher: their own files (milestone 18 moved the text out), no OpenUI text;
+    // coder, reviewer, tester, researcher: their own files (milestone 18 moved the text out), no OpenUI text;
     // docker-agent refuses `instruction` next to `instruction_file`.
     expect(t).not.toMatch(/^\s+instruction:/m);
     expect(t).toContain('instruction_file: [_desktop/coder.md, _desktop/computer-use.md]');
     expect(t).toContain('instruction_file: [_desktop/reviewer.md]');
+    expect(t).toContain('instruction_file: [_desktop/tester.md, _desktop/computer-use.md]');
     expect(t).toContain('instruction_file: [_desktop/researcher.md, _desktop/computer-use.md]');
     expect(shared('assistant.md')).toMatch(/^You are a capable, concise assistant/);
     expect(shared('team-lead.md')).toMatch(/^You lead a small team/);
@@ -118,8 +119,8 @@ describe('stageAgents', () => {
   test('(23) a start stages the built-in YAML with instruction_file and the _desktop/ files', async () => {
     const f = folders('builtin');
     const staged = await stageAgents(f.stage, f.g, f.p, { ops: nodeOps });
-    expect(staged.map((s) => `${s.name}:${s.source}`)).toEqual(['assistant:built-in', 'builder:built-in', 'team:built-in']);
-    expect(readdirSync(f.stage).sort()).toEqual(['_desktop', 'assistant.yaml', 'builder.yaml', 'team.yaml']);
+    expect(staged.map((s) => `${s.name}:${s.source}`)).toEqual([...BUILT_IN_AGENTS].map((n) => `${n}:built-in`));
+    expect(readdirSync(f.stage).sort()).toEqual(['_desktop', ...BUILT_IN_AGENTS.map((n) => `${n}.yaml`)]);
     expect(readFileSync(join(f.stage, 'assistant.yaml'), 'utf8')).toBe(readFileSync(resolve('resources/agents/assistant.yaml'), 'utf8'));
     for (const n of SHARED_FILES) expect(readFileSync(join(f.stage, '_desktop', n), 'utf8'), n).toBe(shared(n));
   });

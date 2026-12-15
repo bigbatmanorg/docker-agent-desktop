@@ -114,7 +114,7 @@ describe('settings genUi (section 12)', () => {
   test('a 0.6.1 settings.json without genUi loads unchanged otherwise', () => {
     const old = { schemaVersion: 1, providers: [], defaultModel: null, agentModels: {}, defaultAgent: 'team', recentFolders: ['/a'], theme: 'dark', workspace: { folders: ['/a'], collapsed: [] }, chatView: { mode: 'detailed', collapse: false, foldTurns: true }, extra: 7 };
     const s = parseSettings(JSON.stringify(old));
-    const { genUi, searchUrl, instructionSources, accent, execution, cliConfig, updates, newChat, roleModels, ...rest } = s;
+    const { genUi, searchUrl, instructionSources, accent, execution, cliConfig, cliShare, updates, newChat, roleModels, ...rest } = s;
     expect(roleModels).toEqual({});
     expect(newChat).toEqual({ folder: null, agent: null });
     expect(updates).toEqual({ check: true, skip: null });
@@ -124,6 +124,7 @@ describe('settings genUi (section 12)', () => {
     expect(instructionSources).toEqual({});
     expect(execution).toEqual({ managed: false });
     expect(cliConfig).toBe(false);
+    expect(cliShare).toBeNull();
     expect(rest).toEqual(old);
   });
 });

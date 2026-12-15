@@ -9,7 +9,8 @@ import { pickFolder } from './platform/dialogs.ts';
 import { isDirectory, list, remove } from './platform/fs.ts';
 import { basename, canonicalFolder, cliConfigDir, appHome, isAbsolute, isWindows, join, projectKey } from './platform/paths.ts';
 import { errText, pruneOldHelpers, resolveBridge } from './provision/bridge.ts';
-import { resolveRuntime } from './provision/runtime.ts';
+import { cliStatus, resolveEngine, sharesCli, syncCli } from './provision/cli.ts';
+import { cliShareDir } from './runtime/cli-share.ts';
 import { modelsReady, sharedEngineConfig, writeEngineConfig } from './runtime/engine-config.ts';
 import { cliConfigInfo } from './runtime/cli-config.ts';
 import { layerAgentNames, stageAgents, stagedAgentsDir, stagedFoldersToRemove, type StagedAgent } from './runtime/staging.ts';
@@ -204,7 +205,7 @@ async function provision(focus: string | null): Promise<void> {
     const bridge = await resolveBridge(home, (step) => ui().set({ step }));
     void pruneOldHelpers(home, bridge, log);
     ui().set({ step: 'Checking docker-agent…' });
-    const runtime = await resolveRuntime(home, bridge, (received, total) =>
+    const runtime = await resolveEngine(home, bridge, useSettings.getState().settings, (received, total) =>
       ui().set({ step: 'Downloading docker-agent…', progress: { received, total } }),
     );
     // docker-agent-desktop-mcp: the command agent files use for Docker Agent's own MCP servers (roadmap 0.8 milestone 16).
@@ -227,7 +228,7 @@ async function provision(focus: string | null): Promise<void> {
       restart: (folder, reason) => restartRuntime(folder, reason),
     });
     useInstructions.getState().setDeps(instructionDeps(bridge));
-    useAgents.setState({ app: { home, bridge, runtime: runtime.path }, setInstructions });
+    useAgents.setState({ app: { home, bridge, runtime: runtime.path, tag: runtime.tag }, setInstructions });
     void setupUpdates(home, bridge);
     useEndpointModels.getState().setRunner(helperListModels(bridge), helperProviderCheck(bridge));
     useMemory.getState().setup(memoryDbPath(home), helperMemory(bridge));
@@ -267,6 +268,25 @@ async function enterRunning(focus: string | null): Promise<void> {
   await log(`workspace: ${folders.length} folder(s)${first ? `, focus ${first}` : ''}`);
   // Automatic updates intentionally disabled until authenticated release handling is implemented.
   if (first) await ensureStarted(first);
+  // After the start: it downloads the browser and desktop programs the CLI's agents name too.
+  if (first) void ensureComputerUse(provisioned!.home, provisioned!.bridge).then(shareWithCli);
+  else void shareWithCli();
+}
+
+/** Brings the command line's configuration in step; a failure is shown and stops nothing. */
+async function shareWithCli(): Promise<void> {
+  if (!provisioned) return;
+  const { home, bridge, mcpDir } = provisioned;
+  try {
+    const r = await syncCli({ home, bridge, mcpDir, settings: useSettings.getState().settings, chrome });
+    if (!r) return;
+    const kept = r.newlyKept.length ? ` Left as they are, because the command line has its own: ${r.newlyKept.join(', ')}.` : '';
+    if (r.first) useToasts.getState().push({ level: 'info', title: 'The command line is ready too', body: `Your providers, keys and agents are now in the Docker Agent CLI configuration. Try "docker agent run team" in a project folder. Settings can turn this off.${kept}` });
+    else if (kept) useToasts.getState().push({ level: 'warning', title: 'Not everything is shared with the command line', body: kept.trim() });
+  } catch (e) {
+    await log(`cli: not updated: ${errText(e)}`);
+    useToasts.getState().push({ level: 'warning', title: 'The command line configuration was not updated', body: errText(e) });
+  }
 }
 
 /** The runtime object of a folder (created on first use; nothing starts yet). */
@@ -611,7 +631,8 @@ function agentControl(rt: ProjectRuntime): AgentControl {
   return {
     home: p.home, folder: rt.folder, projectDir: rt.projectDir, bridge: p.bridge, runtime: p.runtime,
     restart: (reason) => restartRuntime(rt.folder, reason),
-    listAliases: () => nativeAliases(p.bridge, p.runtime),
+    // Without the ones this app made for the command line: they are the bundled agents.
+    listAliases: async () => (await nativeAliases(p.bridge, p.runtime)).filter((a) => dirname(a.path) !== cliShareDir(p.home)),
     nativeSelection: nativeSources.get(rt.folder)?.selection ?? { mode: 'auto' },
     nativeFile: nativeSources.get(rt.folder)?.file ?? null,
     nativeOrigin: nativeSources.get(rt.folder)?.origin,
@@ -704,6 +725,7 @@ async function saveProviders(next: ProviderSettings, keys: KeyChanges): Promise<
   }
   // The providers dialog stays open: more providers may follow.
   await restartAllRuntimes('the new providers');
+  await shareWithCli();
 }
 
 /**
@@ -728,7 +750,17 @@ async function saveCliConfig(on: boolean): Promise<void> {
     return;
   }
   await restartAllRuntimes(`the CLI configuration ${on ? 'on' : 'off'}`);
+  if (!on) await shareWithCli();
 }
+
+/** The "Use one Docker Agent…" switch. The program changes at the next start; the configuration now. */
+async function saveCliShare(on: boolean): Promise<void> {
+  await useSettings.getState().update(() => ({ cliShare: on }));
+  await log(`settings: sharing with the command line ${on ? 'on' : 'off'}`);
+  if (on && ui().phase === 'running') await shareWithCli();
+}
+
+const cliShareProps = { status: async () => ({ on: await sharesCli(useSettings.getState().settings), ...(cliStatus() ?? {}) }), onSave: saveCliShare };
 
 const cliConfigProps = { info: async () => cliConfigInfo(await cliConfigDir()), onSave: saveCliConfig };
 
@@ -786,6 +818,7 @@ async function setSearchUrl(url: string): Promise<'done' | 'cancelled'> {
   await useSettings.getState().update(() => ({ searchUrl: url }));
   await log(`settings: web search ${url ? `address ${url}` : 'off'}`);
   await restartAllRuntimes('search url');
+  await shareWithCli();
   return 'done';
 }
 
@@ -1057,6 +1090,7 @@ async function main(): Promise<void> {
     onSaveProviders: saveProviders,
     onSaveSearchUrl: setSearchUrl,
     cliConfig: cliConfigProps,
+    cliShare: cliShareProps,
     onSaveAppearance: async (patch: { theme?: 'system' | 'light' | 'dark'; accent?: Accent }) => {
       await useSettings.getState().update(patch);
       await log(`appearance: ${JSON.stringify(patch)}`);

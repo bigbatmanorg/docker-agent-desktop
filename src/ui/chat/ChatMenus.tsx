@@ -201,6 +201,7 @@ export async function setRoleModel(role: TeamRole, ref: string | null): Promise<
 const ROLE_TEXT: Record<TeamRole, string> = {
   coder: 'Implements and tests changes',
   reviewer: 'Reviews the diff, read-only',
+  tester: 'Runs tests and reproduces bugs',
   researcher: 'Searches the code and the web',
 };
 

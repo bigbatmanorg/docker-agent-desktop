@@ -5,6 +5,7 @@ import { useStartup } from '../stores/startup.ts';
 import { Button } from './kit/button.tsx';
 import { Providers } from './setup/Providers.tsx';
 import { CliConfig, type CliConfigProps } from './setup/CliConfig.tsx';
+import { CliShare, type CliShareProps } from './setup/CliShare.tsx';
 
 function mb(n: number): string {
   return (n / 1e6).toFixed(1);
@@ -17,6 +18,7 @@ export interface StartupScreenProps {
   onOpenRecent(folder: string): void;
   onSaveProviders(next: ProviderSettings, keys: KeyChanges): Promise<void>;
   cliConfig: CliConfigProps;
+  cliShare: CliShareProps;
 }
 
 
@@ -93,6 +95,7 @@ export function StartupScreen(props: StartupScreenProps) {
           savedKeys={s.savedKeys}
           onSave={props.onSaveProviders}
         />
+        <CliShare {...props.cliShare} />
         </>
       )}
 

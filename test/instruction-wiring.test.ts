@@ -28,7 +28,7 @@ describe('built-in agents', () => {
       expect(text(file)).not.toContain('add_prompt_files');
       for (const [name, body] of Object.entries(agents(text(file)))) if (body.includes(HOOK)) withHook.push(`${file}:${name}`);
     }
-    expect(withHook).toEqual(['assistant.yaml:root', 'team.yaml:root', 'team.yaml:coder', 'team.yaml:reviewer', 'builder.yaml:root']);
+    expect(withHook).toEqual(['assistant.yaml:root', 'team.yaml:root', 'team.yaml:coder', 'team.yaml:reviewer', 'team.yaml:tester', 'builder.yaml:root']);
   });
 
   test('stage_instruction: the assistant and the team lead through instruction-tools, the builder through agent-tools; it runs without asking in all three (rule 9, decided 2026-12-04)', () => {
@@ -74,7 +74,7 @@ describe('built-in team (1.1 M3)', () => {
     expect(team.researcher).not.toContain('- type: git');
     expect(team.reviewer).toContain('\n    readonly: true\n');
     expect(team.reviewer).not.toContain('- type: shell');
-    for (const name of ['root', 'coder', 'reviewer', 'researcher']) expect(team[name]).toContain('\n    max_consecutive_tool_calls: 3\n');
+    for (const name of ['root', 'coder', 'reviewer', 'tester', 'researcher']) expect(team[name]).toContain('\n    max_consecutive_tool_calls: 3\n');
   });
 
   test('the lead sizes the task, briefs with fixed parts, keeps one writer, reviews the diff and stops after two failed fixes', () => {

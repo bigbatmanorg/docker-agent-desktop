@@ -214,6 +214,7 @@ if [ "$ACTION" = uninstall ] || [ "$ACTION" = purge ]; then
   if [ "$ACTION" = purge ]; then
     rm -rf -- "$USERDATA" "$WEBKIT" "$CACHE/$EXE_NAME"
     say 'Removed the app and its data.'
+    say 'Kept: the docker-agent command line program and ~/.config/cagent. Agents of this app listed there no longer run (docker-agent alias remove <name>).'
   else
     say "Removed the app; settings, keys and chats are kept in $USERDATA."
   fi

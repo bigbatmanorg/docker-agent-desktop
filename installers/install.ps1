@@ -125,6 +125,7 @@ if ($Uninstall -or $Purge) {
       if (Test-Path -LiteralPath $d) { Retry { Remove-Item -LiteralPath $d -Recurse -Force } "Removing $d" }
     }
     Say 'Removed the app and its data.'
+    Say 'Kept: the docker-agent command line program and .config\cagent. Agents of this app listed there no longer run (docker-agent alias remove <name>).'
   } else {
     Say "Removed the app; settings, keys and chats are kept in $UserData."
   }

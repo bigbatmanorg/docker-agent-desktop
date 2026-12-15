@@ -22,7 +22,7 @@ describe('DOCKER_AGENT_DESKTOP_MEMORY_DB', () => {
 describe('built-in agent files', () => {
   const file = (n: string) => readFileSync(`resources/agents/${n}.yaml`, 'utf8');
   test('every agent declares the memory toolset with the shared path, once', () => {
-    for (const [name, agents] of [['assistant', 1], ['team', 4]] as const) {
+    for (const [name, agents] of [['assistant', 1], ['team', 5]] as const) {
       const text = file(name);
       expect(text.match(/- type: memory\n {8}path: \$\{env\.DOCKER_AGENT_DESKTOP_MEMORY_DB\}\n/g)?.length).toBe(agents);
       // The canvas team (milestone 26) has the canvas tools only: it never talks to the user.

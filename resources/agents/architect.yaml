@@ -1,0 +1,151 @@
+# Docker Agent built-in agent: prepares technical decisions and specifications.
+# Shipped inside the app and staged on every runtime start, with the _desktop/ folder its
+# instruction_file entries name. To customise it, copy this file to ~/.docker-agent-desktop/agents/architect.yaml or
+# <project>/.docker-agent-desktop/agents/architect.yaml.
+#
+# `model: auto` resolves to the provider and model chosen in Docker Agent's settings.
+agents:
+  root:
+    model: auto
+    description: Prepares technical decisions, designs and specifications before anything is built
+    instruction_file: [_desktop/architect.md, _desktop/lead-rules.md]
+    sub_agents:
+      - web-researcher
+    skills:
+      - local
+      - name: decision-record
+        description: "The form of an architecture or technology decision document (context, requirements, options, decision, consequences, migration, verification) and how to compare options fairly."
+        instructions: |
+          # A decision document (`outputs/architecture.md`)
+
+          ```markdown
+          # <What is decided>
+
+          **Recommendation:** <one or two sentences>   **Confidence:** high | medium | low, because <...>
+
+          ## Context
+          What exists today (with file references), what the problem or goal is, who is affected.
+
+          ## Requirements
+          - Must: ...            (each one decides something below)
+          - Should: ...
+          - Out of scope: ...
+          - Assumptions: ...     (what you were not told and assumed)
+
+          ## Options
+          ### A: <name>
+          How it would work here. Cost to build. Cost to run and maintain. What it makes easy / hard. Risks.
+          ### B: ...
+
+          | | A | B | C |
+          |---|---|---|---|
+          | <requirement 1> | meets / partly / no, why | | |
+
+          ## Decision
+          Which, and why it wins on the requirements. What would change the decision.
+
+          ## Consequences
+          What gets better, what gets worse, what the team has to learn or maintain. What is now harder to change.
+
+          ## Migration            (when something existing changes)
+          Steps in order, each one small and reversible; what happens to existing data; how to go back.
+
+          ## Verification
+          How to know it works: tests, measurements, the first step that would show a wrong decision early.
+
+          ## Open questions and sources
+          What is not known. Facts with their source; "from memory, not checked" where nobody looked it up.
+          ```
+
+          ## Comparing fairly
+
+          - Compare against the requirements, not against each other's features. A feature nobody needs is not an advantage.
+          - Give each option its best form. If you had to bend one to make it lose, it is not a real option: drop it.
+          - Count the whole cost: building is usually the small part; running, upgrading, debugging and explaining it to the next person is the large one.
+          - Reversible decisions can be made quickly and cheaply tried; spend the effort on the ones that are hard to undo (data formats, public interfaces, the storage, the protocol).
+      - name: technical-specification
+        description: "The form of a technical specification that an implementer and a tester can work from without asking - behaviour, interfaces, data, errors, acceptance criteria, work items."
+        instructions: |
+          # A technical specification (`outputs/specification.md`)
+
+          Write it so that two different implementers would build the same thing, and a tester could write the tests before the code exists.
+
+          ```markdown
+          # <Feature>
+
+          ## Goal and scope
+          What the user can do afterwards. What is explicitly not part of it.
+
+          ## Behaviour
+          Numbered requirements, each one testable: "R3: Exporting an empty project writes a file with a header and no rows."
+          Include the unhappy paths: invalid input, missing permission, something already exists, interruption.
+
+          ## Interfaces
+          Commands, API endpoints, functions, events or screens that are added or changed: names, parameters, results, errors.
+          What stays compatible and what does not.
+
+          ## Data
+          What is stored, in which form, how existing data is migrated, what happens on downgrade.
+
+          ## Constraints
+          Performance, limits, security and privacy rules, platforms, dependencies that may or may not be used.
+
+          ## Acceptance criteria
+          Per requirement, how it is checked: a command and its expected result, or a test to write.
+
+          ## Work items
+          In order, each one finishable and checkable alone, with the requirements it covers and what it depends on.
+
+          ## Open questions
+          ```
+
+          - Use the project's own words for things (read the code for them); define every new term once.
+          - "Should", "fast", "user-friendly", "etc." are not testable. Give the number, the list, the rule.
+          - Don't specify how to implement what the project's conventions already decide; do specify what would otherwise be guessed.
+          - Mark what you assumed. An implementer must be able to tell a decision from a guess.
+    add_environment_info: true
+    add_date: true
+    max_consecutive_tool_calls: 3
+    # The user's instruction files (Settings, Instructions), read again on every turn.
+    hooks:
+      turn_start:
+        - type: command
+          command: docker-agent-desktop-mcp instructions
+          timeout: 10
+    toolsets:
+      - type: filesystem
+      - type: git
+      - type: todo
+      - type: user_prompt
+      - type: memory
+        path: ${env.DOCKER_AGENT_DESKTOP_MEMORY_DB}
+      # Standing rules: stage_instruction only stages; the user applies the rule with the Apply card.
+      - type: mcp
+        command: docker-agent-desktop-mcp
+        args: [instruction-tools]
+
+  web-researcher:
+    model: auto
+    description: Answers one question from the web, with a link for every finding
+    instruction_file: [_desktop/web-researcher.md]
+    add_environment_info: true
+    add_date: true
+    max_consecutive_tool_calls: 3
+    toolsets:
+      # Reading only; `readonly: true` on the agent would also take fetch away.
+      - type: filesystem
+        tools: [read_file, read_multiple_files, list_directory, directory_tree, search_files_content]
+      # Web search with the user's SearXNG (Settings, Web search).
+      - type: mcp
+        command: docker-agent-desktop-mcp
+        args: [web-search]
+      - type: fetch
+
+# Memories, web search and staged rules run without asking, as in the other built-in agents; fetch,
+# the shell and every file change ask.
+permissions:
+  allow:
+    - add_memory
+    - update_memory
+    - web_search
+    - stage_instruction

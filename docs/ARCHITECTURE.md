@@ -71,16 +71,32 @@ and purge. Each install folder holds `install-info.json`, its own installer and 
 
 A folder may hold `docker-agent.yaml`/`.yml`/`.hcl` (native project configuration, loaded in place
 after a trust prompt) and `.docker-agent-desktop/` (project agents and the app's project rules).
-The app never writes `~/.config/cagent`; with "Use the Docker Agent CLI configuration" on it hands
-that folder to the engine read-only.
+
+### One engine for the app and the command line
+
+`src/provision/cli.ts` chooses the engine at start: an installed docker-agent of the pinned version or a
+later one of the same major version; otherwise, when there is none, the pinned one is installed at
+`~/.docker/cli-plugins/` (and a launcher in `~/.local/bin` on Linux). An installed one that does not fit
+is left alone and the private copy in `runtime/<tag>/` runs. `src/runtime/cli-share.ts` merges providers,
+default model, keys and aliases into `~/.config/cagent`: an entry is written only when it is missing or
+still what the app wrote last (`engine/cli-share.json`); a file in a form it cannot edit is refused.
+`cli/agents/` holds the agents as the CLI runs them (full paths in place of the app's PATH and variables,
+`AGENTS.md` in place of the instructions hook, no OpenUI text, no `builder`). Nothing is written there while
+"Use the Docker Agent CLI configuration" is on, when `cliShare` is off, or by default when
+`DOCKER_AGENT_DESKTOP_HOME` or `DOCKER_AGENT_DESKTOP_RUNTIME` is set.
 
 ## Agents
 
 Without a native configuration the folder runs the built-in agents in `resources/agents/`
-(`assistant`, `team`, `builder`), staged with `_desktop/` instruction files and the user's and the
+(`assistant`, `team`, `builder`, `spec-kit`, `research`, `audit`, `architect`, `infrastructure`,
+`ai-models`), staged with `_desktop/` instruction files and the user's and the
 project's agents (a later layer wins). Instruction files come in four layers (Everywhere, Docker
 Agent everywhere, this repository's `AGENTS.md`, Docker Agent in this project), resolved at every
 runtime start and passed to the agents on each turn by the `instructions` hook.
+
+Skills are written into the agent files, so a file works wherever it is staged; a test keeps copies of one
+skill equal. Leads start one delegate at a time, because docker-agent has one answer channel for all
+delegates (DOCKER-AGENT-FACTS, "Sub-agent transfers"); only the audit's read-only reviewers run together.
 
 ## Frontend (`src/`)
 

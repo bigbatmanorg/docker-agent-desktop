@@ -74,9 +74,15 @@ export interface Settings {
   execution: { managed: boolean };
   /**
    * Use the Docker Agent CLI configuration (~/.config/cagent: its providers, default model and .env)
-   * in place of the providers set up here. Docker Agent only reads that folder; it never writes it.
+   * in place of the providers set up here. While it is on this app only reads that folder.
    */
   cliConfig: boolean;
+  /**
+   * One Docker Agent for this app and the command line (src/provision/cli.ts): use and install the
+   * CLI's program, and keep its configuration in step with the providers and agents here. null: not
+   * chosen, which means on, except where DOCKER_AGENT_DESKTOP_HOME points somewhere else.
+   */
+  cliShare: boolean | null;
   /**
    * Update check (docs/DISTRIBUTION-PLAN.md): `check` on means the window checks at start, or the
    * background service once a day when it runs; `skip` is a version the user chose to skip.
@@ -105,6 +111,7 @@ export const DEFAULT_SETTINGS: Settings = {
   instructionSources: {},
   execution: { managed: false },
   cliConfig: false,
+  cliShare: null,
   updates: { check: true, skip: null },
   newChat: { folder: null, agent: null },
 };
@@ -160,6 +167,7 @@ export function parseSettings(text: string | null): Settings {
     instructionSources: parseInstructionSources(raw.instructionSources),
     execution: { managed: !!(raw.execution && typeof raw.execution === 'object' && (raw.execution as { managed?: unknown }).managed === true) },
     cliConfig: raw.cliConfig === true,
+    cliShare: typeof raw.cliShare === 'boolean' ? raw.cliShare : null,
     updates: parseUpdates(raw.updates),
     newChat: parseNewChat(raw.newChat),
   };

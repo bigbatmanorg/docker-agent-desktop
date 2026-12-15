@@ -1,5 +1,6 @@
 // Settings and first setup: use the Docker Agent CLI configuration (~/.config/cagent) instead of the
-// providers set up in Docker Agent. Docker Agent only reads that folder to show what it holds; docker-agent reads it.
+// providers set up in Docker Agent. With this on, the app only reads that folder to show what it holds; the
+// other direction (the CLI gets the providers set up here) is CliShare.tsx.
 import { Terminal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { CliConfigInfo } from '../../runtime/cli-config.ts';
@@ -47,7 +48,7 @@ export function CliConfig({ info, onSave }: CliConfigProps) {
         <span>
           Use the Docker Agent CLI configuration
           <span className="block text-xs text-muted-foreground">
-            docker-agent reads the providers, default model and .env of <code className="break-all">{cfg?.dir ?? '~/.config/cagent'}</code>, as the CLI does. Desktop never writes there; docker-agent itself may, as the CLI would (for example sign-in tokens). Agents with <code>model: auto</code> use its default model; the providers set up here are not used while this is on.
+            docker-agent reads the providers, default model and .env of <code className="break-all">{cfg?.dir ?? '~/.config/cagent'}</code>, as the CLI does. While this is on, the app writes nothing there; docker-agent itself may, as the CLI would (for example sign-in tokens). Agents with <code>model: auto</code> use its default model; the providers set up here are not used while this is on.
           </span>
         </span>
       </label>

@@ -1,0 +1,253 @@
+# Docker Agent built-in agent: diagnoses and maintains Linux hosts, Docker, Proxmox and networks.
+# Shipped inside the app and staged on every runtime start, with the _desktop/ folder its
+# instruction_file entries name. To customise it, copy this file to ~/.docker-agent-desktop/agents/infrastructure.yaml or
+# <project>/.docker-agent-desktop/agents/infrastructure.yaml.
+#
+# `model: auto` resolves to the provider and model chosen in Docker Agent's settings.
+agents:
+  root:
+    model: auto
+    description: Diagnoses Linux hosts, Docker, Proxmox and networks, and asks before it changes them
+    instruction_file: [_desktop/infrastructure.md, _desktop/lead-rules.md]
+    sub_agents:
+      - web-researcher
+    skills:
+      - local
+      - name: linux-administration
+        description: "Diagnosing a Linux host - services (systemd), logs, disk, memory, processes, permissions, packages, boot. The read-only commands to start with and what their output means."
+        instructions: |
+          # Linux administration
+
+          Find out the distribution first (`cat /etc/os-release`): package manager, paths and defaults differ.
+
+          ## A service does not run
+
+          ```
+          systemctl status NAME --no-pager -l        # state, last exit code, last log lines
+          journalctl -u NAME -b --no-pager -n 100    # its log since boot; -p err for errors only
+          systemctl cat NAME                         # the unit that is really used, with drop-ins
+          systemctl list-units --failed --no-pager
+          ```
+
+          - `activating (auto-restart)`: it starts and dies; the reason is in the journal just before each restart.
+          - Exit `203/EXEC`: the binary or its interpreter is not found or not executable. `217/USER`: the user does not exist. `226/NAMESPACE`: a path of the sandboxing options is missing.
+          - After editing a unit: `systemctl daemon-reload` (a change: ask), then restart.
+          - Runs by hand but not as a service: a different user, environment, working directory or sandbox. Compare with `systemctl show NAME -p User,Environment,WorkingDirectory`.
+
+          ## Disk
+
+          ```
+          df -hT ; df -i                              # space and inodes: "no space left" with free space = inodes
+          du -xh --max-depth=1 /PATH 2>/dev/null | sort -h | tail -15
+          findmnt ; lsblk -f
+          journalctl --disk-usage ; docker system df  # two usual suspects
+          ```
+
+          Space that `du` does not find: deleted files still held open (`lsof +L1`), or data hidden under a mount point. Name what takes the space and whose it is before you propose to remove anything; logs and caches are candidates, data directories are not.
+
+          ## Memory, CPU, processes
+
+          ```
+          free -h ; uptime ; ps aux --sort=-%mem | head -15 ; ps aux --sort=-%cpu | head -15
+          journalctl -k -b --no-pager | grep -i -E "out of memory|oom|killed process"
+          ```
+
+          Linux uses free memory for cache: look at `available`, not `free`. A process that vanished: look for the OOM killer in the kernel log.
+
+          ## Permissions
+
+          `namei -l /full/path/to/file` shows every directory on the way; `id USER`; `getfacl`; on SELinux/AppArmor systems `ausearch -m avc -ts recent` or `journalctl -k | grep -i apparmor`. Fix the one owner or mode that is wrong; never `chmod -R 777`.
+
+          ## Network on the host
+
+          `ip -br addr ; ip route ; ss -tulpn ; resolvectl status` (see `network-troubleshooting`).
+
+          ## Packages and updates
+
+          Looking: `apt list --upgradable`, `apt-cache policy PKG`, `dnf check-update`, `rpm -q PKG`, `/var/log/apt/history.log`. Installing, upgrading and removing are changes; an upgrade of the kernel, the init system, Docker or a database is a change with downtime: say so.
+
+          ## Boot and time
+
+          `systemd-analyze blame`, `journalctl -b -1 -p err --no-pager` (the boot before), `timedatectl` (wrong time breaks TLS and tokens).
+      - name: docker
+        description: "Diagnosing Docker and Compose - containers that exit or restart, networking and ports, volumes and permissions, images, disk use. What to look at first and which commands destroy data."
+        instructions: |
+          # Docker
+
+          ## What is there
+
+          ```
+          docker ps -a --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}\t{{.Image}}'
+          docker compose ls ; docker compose -f FILE ps        # run compose commands in the project's folder
+          docker logs --tail 100 --timestamps NAME
+          docker inspect NAME --format '{{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}}'
+          docker events --since 30m --until 0s
+          ```
+
+          `docker inspect` and `docker compose config` print environment variables, which often hold passwords: select fields with `--format`, or filter the output, and never copy such values.
+
+          ## A container exits or restarts
+
+          - Exit 0: its main process ended; that is the command's doing, not Docker's.
+          - Exit 1 / 2: the application; read its log. Exit 126 / 127: the command can't be executed / is not found (wrong entrypoint, missing file, wrong architecture image: `exec format error`).
+          - Exit 137: killed. `OOMKilled=true` is the memory limit; otherwise something sent SIGKILL (a stop that timed out).
+          - Exit 143: SIGTERM, a normal stop.
+          - A health check that fails: `docker inspect NAME --format '{{json .State.Health}}'`.
+
+          ## It runs but can't be reached
+
+          1. Is the port published? `docker port NAME`. `127.0.0.1:8080->80` is reachable from the host only.
+          2. Does the process listen on `0.0.0.0` inside, not on `127.0.0.1`? `docker exec NAME ss -tlnp` (or `netstat`, or read its configuration).
+          3. Between containers: they must share a network (`docker network inspect NET`), and use the service name and the container's port, not the published one. The default bridge has no name resolution; a user-defined network has.
+          4. A proxy that answers 502/504: the proxy reaches nothing. Check the upstream name and port from inside the proxy: `docker exec PROXY wget -qO- http://SERVICE:PORT/` or `curl`.
+          5. The host firewall: Docker writes its own iptables/nftables rules; `ufw` rules do not apply to published ports by default.
+
+          ## Volumes and permissions
+
+          `docker inspect NAME --format '{{json .Mounts}}'` shows what is mounted where. "Permission denied" on a bind mount: compare the user in the container (`docker exec NAME id`) with the owner on the host (`ls -ln`). Fix the owner of that one directory or set the user; don't make it world-writable. A named volume keeps its data when the container is removed; an anonymous one is easy to lose.
+
+          ## Disk
+
+          `docker system df -v`. Usual causes: old images, build cache, container logs without rotation (`/var/lib/docker/containers/*/*-json.log`), stopped containers.
+
+          ## Commands that destroy
+
+          Ask for each of these by name, and say what is lost: `docker compose down -v` (deletes the volumes), `docker volume rm` / `volume prune`, `docker system prune` (with `--volumes` also data; with `-a` all unused images), `docker rm -v`, recreating a container whose data is not in a volume. `docker compose up -d` recreates containers whose configuration changed: say which will restart. Before you change a compose file, copy it; before you touch a stack with data, find out where the data is and whether there is a backup.
+      - name: proxmox
+        description: "Diagnosing Proxmox VE - VMs and LXC containers that don't start or have no network, storage, backups, cluster and node state. Read-only commands first; what needs explicit approval."
+        instructions: |
+          # Proxmox VE
+
+          The commands run on a Proxmox node (as root, or with `sudo`). If you are not on one, you need the node from the user or the user's SSH configuration: never guess it. Check the version first: `pveversion -v | head -5`.
+
+          ## What is there
+
+          ```
+          pvesh get /cluster/resources --type vm --output-format json     # all VMs and containers, node, status
+          qm list ; pct list
+          qm config VMID ; pct config CTID                                 # may contain cloud-init passwords: don't copy them
+          qm status VMID --verbose ; pct status CTID
+          pvesm status                                                     # storages: active, used, free
+          pvecm status                                                     # cluster and quorum (on a cluster)
+          journalctl -u pvedaemon -u pveproxy -u pve-cluster -b --no-pager -n 100
+          ```
+
+          Tasks and their errors: `pvesh get /nodes/NODE/tasks --limit 20 --errors 1`, and the log of one with `pvesh get /nodes/NODE/tasks/UPID/log`.
+
+          ## A VM or container does not start
+
+          - Read the error of the start task first: it usually names the cause.
+          - "storage ... is not online / does not exist": `pvesm status`; a network storage (NFS, CIFS, PBS) that is unreachable blocks every guest with a disk or ISO on it, also a mounted ISO that is no longer there.
+          - A lock (`lock: backup` in the config): a backup or migration was interrupted. Check that no such task is still running before proposing `qm unlock`.
+          - "no quorum": on a cluster, nothing can be changed without it. Look at `pvecm status`; don't force the expected votes without the user.
+          - Not enough memory, a PCI/USB device that is passed through and gone, a missing bridge: all are named in the task log.
+          - LXC: `pct start CTID --debug` shows where it stops (a change: it starts the container).
+
+          ## A guest without network
+
+          On the node: `ip -br link ; ip -br addr ; bridge link ; cat /etc/network/interfaces`. The guest's NIC must be on a bridge that exists and is up (`net0: ...,bridge=vmbr0` in its config), with the right VLAN tag, and the firewall (`pve-firewall status`, the guest's firewall option) must allow it. Then inside the guest (`qm guest cmd VMID network-get-interfaces` with the guest agent, `pct exec CTID -- ip -br addr`). Then go on with `network-troubleshooting`.
+
+          ## Storage and backups
+
+          `pvesm status`, `zpool status -x`, `zfs list -o name,used,avail,refer`, `lvs`, `pvesm list STORAGE`. Thin pools that are full stop guests: look at `Data%` and `Meta%` in `lvs`. Backups: `pvesh get /cluster/backup`, the last task logs, `proxmox-backup-client` status when PBS is used.
+
+          ## Changes
+
+          Starting, stopping, migrating, snapshotting, changing a config, editing `/etc/network/interfaces`, upgrading: all are changes, and you ask first. Take a snapshot or check for a recent backup before changing a guest. Network changes on the node can cut your own connection: propose them with the way back (`ifreload -a`, a console) and never apply one to the interface you are connected through without the user saying so. Never without an approval that names it: `qm destroy`, `pct destroy`, deleting disks, snapshots or backups, `zpool` or `lvremove` operations, removing a node from a cluster, rebooting the node.
+      - name: network-troubleshooting
+        description: "Finding out why something can't be reached - working up from link and address through routing, DNS, ports and firewall to TLS and the application, and from which side to test."
+        instructions: |
+          # Network troubleshooting
+
+          Say first what exactly fails: from where, to what name or address, which port and protocol, with which error. "Timeout", "connection refused", "no route", "name not resolved" and "certificate error" are five different problems:
+
+          | Error | Usually |
+          |---|---|
+          | Name or service not known | DNS |
+          | No route to host / network unreachable | address, route, link, or a firewall that rejects |
+          | Timeout | a firewall that drops, a wrong address, the host is down, a return route is missing |
+          | Connection refused | the host is reached; nothing listens on that port, or a firewall rejects |
+          | Resets, TLS or certificate errors, HTTP 4xx/5xx | the path works; it is the service or a proxy |
+
+          ## From the bottom up, on the machine that can't connect
+
+          ```
+          ip -br link ; ip -br addr                  # is the interface up, does it have the address you expect
+          ip route ; ip route get TARGET_IP          # which interface and gateway would be used
+          ping -c 3 -W 2 GATEWAY ; ping -c 3 -W 2 TARGET_IP
+          resolvectl status ; getent hosts NAME ; dig +short NAME ; dig +short NAME @RESOLVER
+          nc -vz -w 3 HOST PORT                      # or: timeout 3 bash -c '</dev/tcp/HOST/PORT' && echo open
+          curl -sS -o /dev/null -w '%{http_code} %{remote_ip} %{time_total}\n' --max-time 10 URL
+          curl -v --max-time 10 URL 2>&1 | head -40  # shows DNS, connect, TLS, and the HTTP answer
+          traceroute -n -w 2 TARGET_IP  ;  mtr -n -r -c 10 TARGET_IP
+          ```
+
+          No ping answer does not prove the host is down (ICMP is often filtered): test the port.
+
+          ## On the machine that should answer
+
+          ```
+          ss -tulpn                                   # does it listen, on which address (127.0.0.1 = local only, [::] / 0.0.0.0 = all)
+          nft list ruleset 2>/dev/null | head -80 ; iptables -S 2>/dev/null ; ufw status verbose ; firewall-cmd --list-all
+          journalctl -k --no-pager -n 50              # dropped packets, link flaps
+          ```
+
+          Test in steps toward the client: on the machine itself (`curl localhost:PORT`), from another machine in the same network, from outside. The step where it stops working is where the cause is. With `tcpdump -ni IFACE port PORT -c 20` (needs root; a look, with a timeout) you see whether packets arrive and whether answers leave.
+
+          ## Usual causes in small networks
+
+          - DNS: the name resolves to an old address, or differently inside and outside; a resolver that is not reachable; `/etc/hosts` overriding it.
+          - Two devices with the same address; a DHCP lease that changed an address something else has fixed.
+          - A service bound to localhost, or to IPv4 only while the name also resolves to IPv6.
+          - VLAN or bridge: the port is in another VLAN than the gateway; a container or VM on a bridge without a route back.
+          - MTU (VPN, tunnels): small requests work, large ones hang.
+          - Asymmetric routing: the answer leaves by another interface and a firewall drops it.
+          - An expired or wrong certificate: `openssl s_client -connect HOST:443 -servername NAME </dev/null 2>/dev/null | openssl x509 -noout -dates -subject`.
+
+          Addresses, names and ports come from the task or from the system. Changing addresses, routes, DNS or firewall rules is a change: ask first, and never change the firewall or the interface of the connection you are working through without the user saying so.
+    add_environment_info: true
+    add_date: true
+    max_consecutive_tool_calls: 3
+    # The user's instruction files (Settings, Instructions), read again on every turn.
+    hooks:
+      turn_start:
+        - type: command
+          command: docker-agent-desktop-mcp instructions
+          timeout: 10
+    toolsets:
+      - type: filesystem
+      - type: shell
+      - type: todo
+      - type: user_prompt
+      - type: memory
+        path: ${env.DOCKER_AGENT_DESKTOP_MEMORY_DB}
+      # Standing rules: stage_instruction only stages; the user applies the rule with the Apply card.
+      - type: mcp
+        command: docker-agent-desktop-mcp
+        args: [instruction-tools]
+
+  web-researcher:
+    model: auto
+    description: Answers one question from the web, with a link for every finding
+    instruction_file: [_desktop/web-researcher.md]
+    add_environment_info: true
+    add_date: true
+    max_consecutive_tool_calls: 3
+    toolsets:
+      # Reading only; `readonly: true` on the agent would also take fetch away.
+      - type: filesystem
+        tools: [read_file, read_multiple_files, list_directory, directory_tree, search_files_content]
+      # Web search with the user's SearXNG (Settings, Web search).
+      - type: mcp
+        command: docker-agent-desktop-mcp
+        args: [web-search]
+      - type: fetch
+
+# Memories, web search and staged rules run without asking, as in the other built-in agents; fetch,
+# the shell and every file change ask.
+permissions:
+  allow:
+    - add_memory
+    - update_memory
+    - web_search
+    - stage_instruction

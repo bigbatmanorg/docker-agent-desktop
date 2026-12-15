@@ -5,7 +5,7 @@ import { isWindows, join } from '../platform/paths.ts';
 import { agentNamesOf } from './agent-files.ts';
 
 /** Built-in agents shipped in resources/agents/. */
-export const BUILT_IN_AGENTS = ['assistant', 'builder', 'team'] as const;
+export const BUILT_IN_AGENTS = ['ai-models', 'architect', 'assistant', 'audit', 'builder', 'infrastructure', 'research', 'spec-kit', 'team'] as const;
 
 export type AgentSource = 'built-in' | 'global' | 'project';
 export interface StagedAgent { name: string; source: AgentSource; path: string }
@@ -90,7 +90,13 @@ export async function swapIntoPlace(ops: SwapOps, staged: string, target: string
  * layer wins: the built-in YAML files name them in `instruction_file`, and a customized copy that
  * keeps those lines gets them too. docker-agent skips sub-folders when it lists agents.
  */
-export const SHARED_FILES = ['assistant.md', 'team-lead.md', 'builder.md', 'coder.md', 'reviewer.md', 'researcher.md', 'computer-use.md', 'openui-lang.md', 'presentation.md'] as const;
+export const SHARED_FILES = [
+  'assistant.md', 'team-lead.md', 'builder.md', 'coder.md', 'reviewer.md', 'researcher.md', 'tester.md',
+  'spec-kit.md', 'implementer.md', 'research-lead.md', 'web-researcher.md', 'fact-checker.md',
+  'audit-lead.md', 'audit-architecture.md', 'audit-backend.md', 'audit-frontend.md', 'audit-quality.md', 'audit-reviewer.md',
+  'architect.md', 'infrastructure.md', 'ai-models.md', 'model-scout.md', 'lead-rules.md',
+  'computer-use.md', 'openui-lang.md', 'presentation.md',
+] as const;
 
 /** presentation.md when the generated-interface instructions are off (setting genUi.instructions). */
 export const PLAIN_POLICY = 'Answer in plain Markdown.\nDo not write openui-lang blocks.\n';
@@ -146,7 +152,7 @@ export async function writeSharedFiles(dir: string, instructions: boolean, ops: 
 
 /**
  * The built-in team file with the chosen model of each member (1.1 M4): `model: auto` under
- * `coder:`, `reviewer:` or `researcher:` becomes the ref. Only the built-in file goes through here,
+ * `coder:`, `reviewer:`, `tester:` or `researcher:` becomes the ref. Only the built-in file goes through here,
  * whose layout test/openui-instructions.test.ts pins, so a text replacement keeps every comment; a user's
  * own team file is staged unchanged.
  */

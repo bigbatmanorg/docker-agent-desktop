@@ -737,6 +737,14 @@ refused. Several `transfer_task` calls in one batch run in parallel, and `stream
 sub-session carries no parent session id: Docker Agent matches it to the running `transfer_task` call that
 names its agent.
 
+- **Two delegates that wait for approval at once get mixed up.** **[run]** v1.168.1 and v1.171.0, 12 of 12 runs
+  stuck, 11 of 12 with the wrong call run: two parallel `transfer_task` calls whose sub-agents each called
+  `write_file`; one was approved, the other one ran, and the second prompt stayed open. The confirmation lock is per
+  dispatcher (`pkg/runtime/toolexec/confirm.go`), the resume channel is one per runtime (`runtime.go`
+  `resumeChan`), and neither the event nor the resume names the call. The built-in agents therefore start one delegate
+  at a time, except read-only ones.
+- `readonly: true` on an agent also removes `fetch` (it is not marked read-only). **[run]**
+
 ## Windows
 
 - Release assets include `docker-agent-windows-amd64.exe` (raw binary, about 140 MB). There is no
